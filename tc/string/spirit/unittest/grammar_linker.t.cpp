@@ -8,7 +8,7 @@
 #include "test.hpp"
 #include "grammar.hpp"
 
-UNITTESTDEF(x3_test_grammar_linker)
+TC_UNIT_TEST_DEFINE(x3_test_grammar_linker)
 {
 	char const* s = "123", * e = s + std::strlen(s);
 #if 1

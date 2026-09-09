@@ -30,7 +30,7 @@ namespace boost { namespace spirit { namespace x3
 	struct annotate_on_success
 	{
 		template <typename Iterator, typename Context, typename... Types>
-		inline void on_success(Iterator const& first, Iterator const& last
+		inline void on_success(Iterator const& first, auto const& last
 		  , variant<Types...>& ast, Context const& context)
 		{
 			ast.apply_visitor(x3::make_lambda_visitor<void>([&](auto& node)
@@ -40,14 +40,14 @@ namespace boost { namespace spirit { namespace x3
 		}
 
 		template <typename T, typename Iterator, typename Context>
-		inline void on_success(Iterator const& first, Iterator const& last
+		inline void on_success(Iterator const& first, auto const& last
 		  , forward_ast<T>& ast, Context const& context)
 		{
 			this->on_success(first, last, ast.get(), context);
 		}
 
 		template <typename T, typename Iterator, typename Context>
-		inline typename disable_if<traits::is_variant<T>>::type on_success(Iterator const& first, Iterator const& last
+		inline typename disable_if<traits::is_variant<T>>::type on_success(Iterator const& first, auto const& last
 		  , T& ast, Context const& context)
 		{
 			auto& error_handler = x3::get<error_handler_tag>(context).get();

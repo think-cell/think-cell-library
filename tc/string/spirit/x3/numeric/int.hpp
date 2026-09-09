@@ -31,7 +31,7 @@ namespace boost { namespace spirit { namespace x3
 		static bool const has_attribute = true;
 
 		template <typename Iterator, typename Context, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, Attribute& attr) const
 		{
 			typedef extract_int<T, Radix, MinDigits, MaxDigits> extract;
@@ -40,9 +40,9 @@ namespace boost { namespace spirit { namespace x3
 		}
 	};
 
-#define BOOST_SPIRIT_X3_INT_PARSER(int_type, name)                              \
-	typedef int_parser<int_type> name##type;                                    \
-	constexpr name##type name = {};                                             \
+#define BOOST_SPIRIT_X3_INT_PARSER(int_type, name) \
+	typedef int_parser<int_type> name##type; \
+	constexpr name##type name = {}; \
 	/***/
 
 	BOOST_SPIRIT_X3_INT_PARSER(long, long_)

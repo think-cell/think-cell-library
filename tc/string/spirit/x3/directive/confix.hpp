@@ -34,7 +34,7 @@ namespace boost { namespace spirit { namespace x3
 		template<typename Iterator, typename Context
 				 , typename RContext, typename Attribute>
 		bool parse(
-			Iterator& first, Iterator const& last
+			Iterator& first, auto const& last
 			, Context const& context, RContext& rcontext, Attribute& attr) const
 		{
 			Iterator save = first;

@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -8,7 +7,7 @@
 
 #pragma once
 
-#include "../base/explicit_cast.h"
+#include "../base/make.h"
 #include "../base/return_decltype.h"
 #include "../base/inplace.h"
 #include "../base/type_traits.h"
@@ -19,20 +18,11 @@
 
 namespace tc {
 	namespace floor_detail {
-		template<typename T>
-		constexpr T constexpr_abs(T t) noexcept { // TODO: replace by std::abs(...) when it becomes constexpr
-			if( 0 <= t ) {
-				return t;
-			} else {
-				return -t;
-			}
-		}
-
 		template<std::floating_point TFloat> requires (std::numeric_limits<TFloat>::digits/*MANT_DIG*/ <= std::numeric_limits<std::intmax_t>::digits)
 		constexpr TFloat constexpr_floor(TFloat f) noexcept { // TODO: replace by std::floor(...) when it becomes constexpr
 			using mantint_t = typename tc::int_least_t<std::numeric_limits<TFloat>::digits/*MANT_DIG*/>;
 			static_assert(std::numeric_limits<mantint_t>::lowest() < -std::numeric_limits<mantint_t>::max());
-			return f != f || static_cast<TFloat>(std::numeric_limits<mantint_t>::max()) <= constexpr_abs(f)
+			return tc::isnan(f) || static_cast<TFloat>(std::numeric_limits<mantint_t>::max()) <= tc::constexpr_abs(f)
 				? f
 				: static_cast<mantint_t>(f) <= f
 					? static_cast<TFloat>(static_cast<mantint_t>(f))
@@ -42,10 +32,10 @@ namespace tc {
 		template<std::floating_point TFloat> requires (std::numeric_limits<std::intmax_t>::digits < std::numeric_limits<TFloat>::digits)
 		constexpr TFloat constexpr_floor(TFloat f) noexcept { // TODO: replace by std::floor(...) when it becomes constexpr
 			static_assert(std::numeric_limits<std::intmax_t>::lowest() < -std::numeric_limits<std::intmax_t>::max());
-			if(f != f) {
+			if (tc::isnan(f)) {
 				return f;
 			} else {
-				_ASSERT(constexpr_abs(f)<=static_cast<TFloat>(std::numeric_limits<std::intmax_t>::max())); // depends on non-standard large integer types otherwise
+				_ASSERT(tc::constexpr_abs(f)<=static_cast<TFloat>(std::numeric_limits<std::intmax_t>::max())); // depends on non-standard large integer types otherwise
 				return static_cast<std::intmax_t>(f) <= f
 					? static_cast<TFloat>(static_cast<std::intmax_t>(f))
 					: static_cast<TFloat>(static_cast<std::intmax_t>(f) - 1);
@@ -55,7 +45,7 @@ namespace tc {
 
 	template<std::floating_point TFloat>
 	constexpr TFloat floor(TFloat f) noexcept { // TODO: replace by std::floor(...) when it becomes constexpr
-		if(std::is_constant_evaluated()) {
+		if consteval {
 			return tc::floor_detail::constexpr_floor(f);
 		} else {
 			return std::floor(f);
@@ -121,14 +111,18 @@ namespace tc {
 	}
 
 	template< typename Lhs, typename Rhs >
-	[[nodiscard]]
-	typename no_adl::TMultiply<Lhs,Rhs>::type
-	constexpr mul( Lhs lhs, Rhs rhs ) noexcept {
-		return tc::explicit_cast<typename no_adl::TMultiply<Lhs,Rhs>::type>(lhs)*tc::explicit_cast<typename no_adl::TMultiply<Lhs,Rhs>::type>(rhs);
+	[[nodiscard]] auto constexpr mul( Lhs const& lhs, Rhs const& rhs ) noexcept {
+		if constexpr( requires { typename no_adl::TMultiply<Lhs,Rhs>::type; } ) {
+			return tc::make<typename no_adl::TMultiply<Lhs,Rhs>::type>(
+				tc::make<typename no_adl::TMultiply<Lhs,Rhs>::type>(lhs)*tc::make<typename no_adl::TMultiply<Lhs,Rhs>::type>(rhs)
+			);
+		} else {
+			return lhs*rhs;
+		}
 	}
 
 	template<tc::actual_integer auto val>
-	using least_integer_constant_prefer_unsigned = tc::constant<tc::explicit_cast<typename no_adl::integer_value_prefer_unsigned<val>::type>(val)>;
+	using least_integer_constant_prefer_unsigned = tc::constant<tc::make<typename no_adl::integer_value_prefer_unsigned<val>::type>(val)>;
 
 	template<tc::actual_integer auto valLhs, tc::actual_integer auto valRhs>
 	[[nodiscard]] consteval auto mul(tc::constant<valLhs> lhs, tc::constant<valRhs> rhs) noexcept {
@@ -139,12 +133,12 @@ namespace tc {
 	}
 
 	template<tc::actual_integer_like Lhs, tc::actual_integer auto valRhs> requires (0==valRhs)
-	[[nodiscard]] constexpr auto mul(Lhs lhs, tc::constant<valRhs> rhs) noexcept {
+	[[nodiscard]] constexpr auto mul(Lhs const& lhs, tc::constant<valRhs> rhs) noexcept {
 		return tc::least_integer_constant_prefer_unsigned<0>::value;
 	}
 
 	template<tc::actual_integer auto valLhs, tc::actual_integer_like Rhs> requires (0==valLhs)
-	[[nodiscard]] constexpr auto mul(tc::constant<valLhs> lhs, Rhs rhs) noexcept {
+	[[nodiscard]] constexpr auto mul(tc::constant<valLhs> lhs, Rhs const& rhs) noexcept {
 		return mul(rhs, lhs);
 	}
 
@@ -274,12 +268,11 @@ namespace tc {
 			static_assert( tc::actual_integer_like<Num> );
 			static_assert( tc::actual_integer_like< Denom > );
 			STATICASSERTEQUAL( std::numeric_limits<Num>::is_signed, std::numeric_limits<Denom>::is_signed );
-			_ASSERTE( 0<denom );
 			if constexpr(std::same_as<Round, SRoundBanker>) {
 				auto result = num / denom;
 				auto remainder = num - result * denom;
 				if(remainder<0) -tc::inplace(remainder);
-				if(tc_auto_cref(order, tc::compare(denom,remainder * 2)); std::is_lt(order) || tc::is_eq(order) && 0 != result % 2) {
+				if(tc_auto_cref(order, tc::compare(denom,remainder * 2)); std::is_lt(order) || std::is_eq(order) && 0 != result % 2) {
 					result += num < 0 ? -1 : 1;
 				}
 				tc_return_cast(tc_move(result));
@@ -293,9 +286,10 @@ namespace tc {
 	}
 
 	template< typename Num, typename Denom, tc::rounding Round >
-	[[nodiscard]] constexpr Num idiv(Num num, Denom denom, Round round) noexcept {
+	[[nodiscard]] constexpr Num idiv(Num num, Denom denom, Round const round) noexcept {
 		static_assert( tc::actual_integer_like<Num> );
 		if constexpr( tc::actual_integer_like<Denom> ) {
+			_ASSERTE(0 != denom);
 			if constexpr( std::numeric_limits<Num>::is_signed ) {
 				if constexpr( std::numeric_limits<Denom>::is_signed ) {
 					if (denom < 0) {
@@ -304,10 +298,10 @@ namespace tc {
 					}
 					return idiv_impl::idiv(num, denom, round);
 				} else {
-					return tc::idiv/*not idiv_impl::idiv*/( num, tc::as_signed(denom), round );
+					return idiv_impl::idiv(num, tc::as_signed(denom), round);
 				}
 			} else {
-				return idiv_impl::idiv( num, tc::as_unsigned(denom), round );
+				return idiv_impl::idiv(num, tc::as_unsigned(denom), round);
 			}
 		} else {
 			static_assert( std::floating_point< Denom > );
@@ -315,17 +309,29 @@ namespace tc {
 		}
 	}
 
+	template<typename Num, typename Denom, tc::rounding Round>
+	[[nodiscard]] constexpr tc::size_proxy<Num> idiv(tc::size_proxy<Num> num, Denom denom, Round const round) noexcept {
+		return tc::make_size_proxy(tc::idiv(tc::unmake_size_proxy(num), denom, round));
+	}
+
+	namespace no_adl {
+		template<typename Quot, typename Rem>
+		struct div_t final {
+			Quot quot;
+			Rem rem;
+		};
+	}
+
 	template< typename Num, typename Denom, tc::rounding Round >
-	[[nodiscard]] std::pair<Num,Denom> idivmod( Num num, Denom denom, Round round ) noexcept {
-		Num div=tc::idiv(num,denom,round);
-		Denom mod=num-div*denom;
-		return std::make_pair(div,mod);
+	[[nodiscard]] constexpr no_adl::div_t<Num, Denom> idivmod(Num const num, Denom const denom, Round const round) noexcept {
+		Num quot=tc::idiv(num,denom,round);
+		return {quot,static_cast<Denom>(num-quot*denom)}; // Not inline to avoid narrowing conversion warning.
 	}
 
 	/////////////////////////////////
 	// scale_div
 
-	template< tc::actual_integer Num, typename Denom, tc::rounding Round>
+	template< typename Num, typename Denom, tc::rounding Round> requires tc::actual_integer<Num> || tc::instance<Num, tc::size_proxy>
 	[[nodiscard]] constexpr Num scale_div( Num num, Denom denom, Round round ) noexcept {
 		return tc::idiv(num,denom,round);
 	}
@@ -379,6 +385,11 @@ namespace tc {
 		tc_return_cast(round(t*factor));
 	}
 
+	template<tc::actual_integer T, typename Factor, tc::rounding TRound>
+	[[nodiscard]] constexpr tc::size_proxy<T> scale_mul(tc::size_proxy<T> t, Factor factor, TRound round) noexcept {
+		return tc::make_size_proxy(tc::scale_mul(tc::unmake_size_proxy(t), factor, round));
+	}
+
 	template<std::floating_point T, typename Factor>
 	[[nodiscard]] constexpr T scale_mul(T t, Factor factor, SRoundNearest ) noexcept {
 		tc_return_cast(t*factor);
@@ -427,9 +438,14 @@ namespace tc {
 		tc_return_cast(round(t * tc::fdiv(num, den)));
 	}
 
+	template<tc::actual_integer T, typename Num, typename Den, tc::rounding TRound>
+	[[nodiscard]] constexpr tc::size_proxy<T> scale_muldiv(tc::size_proxy<T> t, Num num, Den den, TRound round) noexcept {
+		return tc::make_size_proxy(tc::scale_muldiv(tc::unmake_size_proxy(t), num, den, round));
+	}
+
 	template<tc::floating_point_like T, typename Num, typename Den>
 	[[nodiscard]] constexpr auto scale_muldiv(T t, Num num, Den den, SRoundNearest) noexcept {
-		return tc::reluctant_explicit_cast<T>(t * tc::fdiv(num, den));
+		return tc::reluctant_make<T>(t * tc::fdiv(num, den));
 	}
 
 	template<typename T, typename Num, typename Den>
@@ -454,13 +470,13 @@ namespace tc {
 			(tc::actual_integer<tc::decay_t<Src>> && (tc::actual_integer<Dst> || tc::floating_point_like<Dst>))
 			|| (tc::floating_point_like<tc::decay_t<Src>> && tc::floating_point_like<Dst>)
 	[[nodiscard]] constexpr decltype(auto) rounding_cast(Src&& x, TRound) noexcept {
-		return tc::reluctant_explicit_cast<Dst>(tc_move_if_owned(x));
+		return tc::reluctant_make<Dst>(tc_move_if_owned(x));
 	}
 
 	template<tc::actual_integer Dst, typename Src, tc::rounding TRound>
 		 requires tc::floating_point_like<tc::decay_t<Src>>
 	[[nodiscard]] constexpr decltype(auto) rounding_cast(Src&& x, TRound round) noexcept {
-		return tc::reluctant_explicit_cast<Dst>(round(tc_move_if_owned(x)));
+		return tc::reluctant_make<Dst>(round(tc_move_if_owned(x)));
 	}
 
 	template<typename Dst, typename Src>
@@ -483,10 +499,10 @@ namespace tc {
 			template<typename Num, typename Denom, typename Quot = decltype(std::declval<Num>() / std::declval<Denom>())>
 			[[nodiscard]] constexpr Quot operator()(Num&& num, Denom&& denom) const& noexcept {
 				if constexpr( tc::actual_integer_like<tc::decay_t<Num>> && tc::actual_integer_like<tc::decay_t<Denom>> ) {
-					static_assert( dependent_false<Num, Denom>::value, "Do not rely on language int/int-behavior, use tc::scale_div " );
-					return tc::idiv(tc::explicit_cast<Quot>(tc_move_if_owned(num)), tc_move_if_owned(denom), tc::roundNEAREST);
+					static_assert( tc::dependent_false<Num, Denom>::value, "Do not rely on language int/int-behavior, use tc::scale_div " );
+					return tc::idiv(tc::make<Quot>(tc_move_if_owned(num)), tc_move_if_owned(denom), tc::roundNEAREST);
 				} else {
-					static_assert( std::floating_point<tc::decay_t<Num>> || std::floating_point<tc::decay_t<Denom>> || std::is_class<tc::decay_t<Num>>::value || std::is_class<tc::decay_t<Denom>>::value );
+					static_assert( std::floating_point<tc::decay_t<Num>> || std::floating_point<tc::decay_t<Denom>> || tc::actual_class<tc::decay_t<Num>> || tc::actual_class<tc::decay_t<Denom>> );
 					static_assert( !tc::instance<tc::decay_t<Num>, tc::size_proxy> );
 					static_assert( !tc::instance<tc::decay_t<Denom>, tc::size_proxy> );
 					return tc_move_if_owned(num) / tc_move_if_owned(denom);
@@ -498,10 +514,10 @@ namespace tc {
 			template<typename Num, typename Denom>
 			[[nodiscard]] constexpr Num& operator()(Num& num, Denom&& denom) const& noexcept {
 				if constexpr( tc::actual_integer_like<tc::decay_t<Num>> ) {
-					static_assert( dependent_false<Num, Denom>::value, "Do not rely on language int/int-behavior, use tc::scale_div " );
+					static_assert( tc::dependent_false<Num, Denom>::value, "Do not rely on language int/int-behavior, use tc::scale_div " );
 					num = tc::idiv(num, tc_move_if_owned(denom), tc::roundNEAREST);
 				} else {
-					static_assert( std::floating_point<tc::decay_t<Num>> || std::is_class<tc::decay_t<Num>>::value );
+					static_assert( std::floating_point<tc::decay_t<Num>> || tc::actual_class<tc::decay_t<Num>> );
 					static_assert( !tc::instance<tc::decay_t<Num>, tc::size_proxy> );
 					num /= tc_move_if_owned(denom);
 				}
@@ -512,9 +528,9 @@ namespace tc {
 	using no_adl::fn_div;
 	using no_adl::fn_assign_div;
 
-	namespace explicit_convert_adl {
+	namespace make_adl {
 		template<tc::actual_integer Target, tc::actual_arithmetic Source, tc::rounding Round>
-		[[nodiscard]] constexpr Target explicit_convert_impl(adl_tag_t, std::type_identity<Target>, Source src, Round round) noexcept {
+		[[nodiscard]] constexpr Target make_impl(adl_tag_t, std::type_identity<Target>, Source src, Round round) noexcept {
 			tc_return_cast(round(src));
 		}
 	}

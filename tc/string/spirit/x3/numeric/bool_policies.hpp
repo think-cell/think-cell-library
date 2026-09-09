@@ -21,7 +21,7 @@ namespace boost { namespace spirit { namespace x3
 	{
 		template <typename Iterator, typename Attribute, typename CaseCompare>
 		static bool
-		parse_true(Iterator& first, Iterator const& last, Attribute& attr_, CaseCompare const& case_compare)
+		parse_true(Iterator& first, auto const& last, Attribute& attr_, CaseCompare const& case_compare)
 		{
 			if (detail::string_parse("true", first, last, unused, case_compare))
 			{
@@ -33,7 +33,7 @@ namespace boost { namespace spirit { namespace x3
 
 		template <typename Iterator, typename Attribute, typename CaseCompare>
 		static bool
-		parse_false(Iterator& first, Iterator const& last, Attribute& attr_, CaseCompare const& case_compare)
+		parse_false(Iterator& first, auto const& last, Attribute& attr_, CaseCompare const& case_compare)
 		{
 			if (detail::string_parse("false", first, last, unused, case_compare))
 			{

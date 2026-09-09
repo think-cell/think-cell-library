@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -9,25 +8,33 @@
 #pragma once
 
 #include "../algorithm/break_or_continue.h"
+#include "../algorithm/element.h"
 #include "meta.h"
 
 namespace tc {
 	namespace empty_range_adl {
-		struct TC_EMPTY_BASES empty_range {
-			static constexpr auto size() noexcept {
+		struct TC_EMPTY_BASES empty_range : tc::enable_structured_bindings {
+			TC_DEBUGINLINE static constexpr auto size() noexcept {
 				return tc::least_uint_constant<0>{};
 			}
 
-			constexpr auto operator()(tc::unused /*sink*/) const& noexcept {
+			TC_DEBUGINLINE constexpr auto operator()(tc::unused /*sink*/) const& noexcept {
 				return tc::constant<tc::continue_>();
+			}
+
+			template<tc::decayed Cont> requires
+				tc::instance_or_derived<Cont, std::basic_string> ||
+				tc::instance_or_derived<Cont, std::vector>
+			TC_DEBUGINLINE constexpr operator Cont() const& noexcept {
+				return Cont();
 			}
 		};
 
-		constexpr auto for_each_reverse_impl(empty_range const&, tc::unused /*sink*/) noexcept {
+		TC_DEBUGINLINE constexpr auto for_each_reverse_impl(empty_range const&, tc::unused /*sink*/) noexcept {
 			return tc::constant<tc::continue_>();
 		}
 
-		auto range_output_t_impl(empty_range const&) noexcept -> boost::mp11::mp_list<>; // declaration only
+		auto range_output_t_impl(empty_range const&) TC_UNEVALUATED -> boost::mp11::mp_list<>;
 	}
 	using empty_range_adl::empty_range;
 }

@@ -47,7 +47,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 	};
 
-	constexpr auto unused = unused_type{};
+	inline constexpr auto unused = unused_type{};
 }}}
 
 #endif

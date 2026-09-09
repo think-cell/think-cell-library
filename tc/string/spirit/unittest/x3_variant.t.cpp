@@ -38,7 +38,7 @@ struct ast : variant
 	}
 };
 
-UNITTESTDEF(x3_test_x3_variant)
+TC_UNIT_TEST_DEFINE(x3_test_x3_variant)
 {
 	{
 		ast v{123};

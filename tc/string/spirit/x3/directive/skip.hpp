@@ -29,7 +29,7 @@ namespace boost { namespace spirit { namespace x3
 		template <typename Iterator, typename Context
 		  , typename RContext, typename Attribute>
 		typename disable_if<has_skipper<Context>, bool>::type
-		parse(Iterator& first, Iterator const& last
+		parse(Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr) const
 		{
 			auto const& skipper =
@@ -44,7 +44,7 @@ namespace boost { namespace spirit { namespace x3
 		template <typename Iterator, typename Context
 		  , typename RContext, typename Attribute>
 		typename enable_if<has_skipper<Context>, bool>::type
-		parse(Iterator& first, Iterator const& last
+		parse(Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr) const
 		{
 			return this->subject.parse(
@@ -69,7 +69,7 @@ namespace boost { namespace spirit { namespace x3
 
 		template <typename Iterator, typename Context
 		  , typename RContext, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr) const
 		{
 			return this->subject.parse(
@@ -114,7 +114,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 	};
 
-	constexpr auto skip = reskip_gen{};
+	inline constexpr auto skip = reskip_gen{};
 }}}
 
 #endif

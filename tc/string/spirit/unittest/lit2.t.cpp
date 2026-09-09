@@ -11,7 +11,7 @@
 
 #include <iostream>
 
-UNITTESTDEF(x3_test_lit2)
+TC_UNIT_TEST_DEFINE(x3_test_lit2)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;

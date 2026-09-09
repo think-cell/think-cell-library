@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -8,6 +7,7 @@
 
 #pragma once
 
+#include <concepts>
 #include <utility>
 #include <boost/mp11/algorithm.hpp>
 #include <boost/mp11/bind.hpp>
@@ -18,39 +18,112 @@ namespace tc {
 	template <typename T>
 	using mp_identity = T;
 
+	template<auto t>
+	using constant = std::integral_constant<decltype(t), t>;
+
+	template<typename T>
+	concept is_constant = requires {
+		T::value;
+		requires std::convertible_to<T, decltype(T::value)>;
+	};
+
+	template<auto Value, typename T>
+	concept is_constant_value = is_constant<T> && std::same_as<decltype(Value) const, decltype(T::value)> && T::value == Value;
+	template <typename T>
+	concept is_constant_true = is_constant_value<true, T>;
+	template <typename T>
+	concept is_constant_false = is_constant_value<false, T>;
+
 	namespace no_adl {
-		template <typename List>
+		template<typename List>
 		struct mp_only_impl {};
-		template <template <typename...> typename List, typename T>
+		template<template <typename...> typename List, typename T>
 		struct mp_only_impl<List<T>> {
 			using type = T;
 		};
 	}
-	template <typename List>
+	template<typename List>
 	using mp_only = typename no_adl::mp_only_impl<List>::type;
+
+	template<bool bCond, typename List>
+	using mp_only_if = boost::mp11::mp_eval_if_c<!bCond, List, tc::mp_only, List>;
+	template<typename List>
+	using mp_only_if_singleton = tc::mp_only_if<1 == boost::mp11::mp_size<List>::value, List>;
 
 	// F1<F2<F3<...Fn<Args>...>>>
 	template <template <typename...> typename ... F>
 	using mp_chained = boost::mp11::mp_reverse<boost::mp11::mp_compose_q<boost::mp11::mp_quote<F>...>>;
 
+	template<typename T, typename U>
+	using mp_sizeof_less = tc::constant<sizeof(T) < sizeof(U)>;
+
 	// Boost.MP11's mp_transform is not SFINAE-friendly
 	namespace no_adl {
-		template <template <typename...> typename F, typename ... List>
-		struct mp_transform_impl {
-			static_assert(sizeof...(List) == 1, "TODO: implement variadic mp_transform when we need it");
+		template<template<typename...> typename F, typename... List>
+		struct mp_transform_impl {};
+
+		template<template<typename...> typename F> requires requires { typename F<>; }
+		struct mp_transform_impl<F> {
+			using type = F<>;
 		};
 
-		template <template <typename...> typename F, template <typename...> typename List, typename ... T>
-			requires requires { typename List<F<T>...>; }
-		struct mp_transform_impl<F, List<T...>> final {
-			using type = List<F<T>...>;
+		inline auto constexpr c_nMpTransformOpt = 3;
+
+		// optimization for 1 to c_nMpTransformOpt lists
+		template<
+			template<typename...> typename F,
+			template<typename...> typename TList0, typename... T0
+		> requires requires { typename TList0<F<T0>...>; }
+		struct mp_transform_impl<F, TList0<T0...>> {
+			using type = TList0<F<T0>...>;
 		};
+
+		template<
+			template<typename...> typename F,
+			template<typename...> typename TList0, typename... T0,
+			template<typename...> typename TList1, typename... T1
+		> requires requires { typename TList0<F<T0, T1>...>; }
+		struct mp_transform_impl<F, TList0<T0...>, TList1<T1...>> {
+			using type = TList0<F<T0, T1>...>;
+		};
+
+		template<
+			template<typename...> typename F,
+			template<typename...> typename TList0, typename... T0,
+			template<typename...> typename TList1, typename... T1,
+			template<typename...> typename TList2, typename... T2
+		> requires requires { typename TList0<F<T0, T1, T2>...>; }
+		struct mp_transform_impl<F, TList0<T0...>, TList1<T1...>, TList2<T2...>> {
+			using type = TList0<F<T0, T1, T2>...>;
+		};
+
+		// recursive solution
+		template<template<typename...> typename F, template<typename...> typename TList0, typename... List> requires ((c_nMpTransformOpt-1)<sizeof...(List))
+		struct mp_transform_impl<F, TList0<>, List...> {
+			using type = TList0<>;
+		};
+
+		template<template<typename...> typename F, template<typename...> typename TList0, typename T0, typename... T, typename... List> requires
+			((c_nMpTransformOpt-1)<sizeof...(List)) &&
+			requires { typename F<T0, boost::mp11::mp_front<List>...>; } &&
+			requires { typename mp_transform_impl<F, TList0<T...>, boost::mp11::mp_pop_front<List>...>::type; }
+		struct mp_transform_impl<F, TList0<T0, T...>, List...> {
+			using type = boost::mp11::mp_append<
+				TList0<F<T0, boost::mp11::mp_front<List>...>>,
+				typename mp_transform_impl<F, TList0<T...>, boost::mp11::mp_pop_front<List>...>::type
+			>;
+		};
+
+		template<template<typename...> typename F, typename... List>
+			requires boost::mp11::mp_same<boost::mp11::mp_size<List>...>::value
+		struct mp_transform: mp_transform_impl<F, List...> {};
 	}
-	template <template <typename...> typename F, typename ... List>
-	using mp_transform = typename no_adl::mp_transform_impl<F, List...>::type; 
+
+	template<template<typename...> typename F, typename... List>
+	using mp_transform = typename no_adl::mp_transform<F, List...>::type;
 
 	template<typename ... List>
-	using mp_zip = boost::mp11::mp_transform<boost::mp11::mp_list, List...>; // our transform isn't variadic yet and we don't need SFINAE friendlieness
+	using mp_zip = tc::mp_transform<boost::mp11::mp_list, List...>;
 
 	namespace no_adl {
 		template<typename IntSeq>
@@ -58,7 +131,7 @@ namespace tc {
 
 		template<typename TIndex, TIndex... Is>
 		struct mp_integer_list_impl<std::integer_sequence<TIndex, Is...>> {
-			using type = boost::mp11::mp_list<std::integral_constant<TIndex, Is>...>;
+			using type = boost::mp11::mp_list<tc::constant<Is>...>;
 		};
 	}
 	template<typename IntSeq>
@@ -144,4 +217,13 @@ namespace tc {
 
 	template <typename ... List>
 	using mp_common_suffix = boost::mp11::mp_reverse<mp_common_prefix<boost::mp11::mp_reverse<List>...>>;
+
+	template<std::size_t N, typename... T>
+	using mp_pack_at =
+#ifdef __cpp_pack_indexing
+		T...[N]
+#else
+		boost::mp11::mp_at_c<boost::mp11::mp_list<T...>, N>
+#endif
+	;
 }

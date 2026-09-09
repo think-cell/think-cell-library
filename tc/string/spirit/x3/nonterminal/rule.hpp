@@ -27,7 +27,7 @@ namespace boost { namespace spirit { namespace x3
 	inline detail::default_parse_rule_result
 	parse_rule(
 		detail::rule_id<ID>
-	  , Iterator& first, Iterator const& last
+	  , Iterator& first, auto const& last
 	  , Context const& context, ActualAttribute& attr)
 	{
 		static_assert(!is_same<decltype(x3::get<ID>(context)), unused_type>::value,
@@ -55,7 +55,7 @@ namespace boost { namespace spirit { namespace x3
 		  : rhs(rhs), name(name) {}
 
 		template <typename Iterator, typename Context, typename Attribute_>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, Attribute_& attr) const
 		{
 			return detail::rule_parser<attribute_type, ID, skip_definition_injection>
@@ -79,7 +79,7 @@ namespace boost { namespace spirit { namespace x3
 		typedef ID id;
 		typedef Attribute attribute_type;
 		static bool const has_attribute =
-			!std::is_same<std::remove_const_t<Attribute>, unused_type>::value;
+			!std::same_as<std::remove_const_t<Attribute>, unused_type>;
 		static bool const handles_container =
 			traits::is_container<Attribute>::value;
 		static bool const force_attribute = force_attribute_;
@@ -140,7 +140,7 @@ namespace boost { namespace spirit { namespace x3
 
 
 		template <typename Iterator, typename Context, typename Attribute_>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, Attribute_& attr) const
 		{
 			static_assert(has_attribute,
@@ -160,7 +160,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 
 		template <typename Iterator, typename Context>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 			, Context const& context, unused_type, unused_type) const
 		{
 			// make sure we pass exactly the rule attribute type
@@ -194,64 +194,64 @@ namespace boost { namespace spirit { namespace x3
 		}
 	};
 
-#define BOOST_SPIRIT_DECLARE_(r, data, rule_type)                               \
-	template <typename Iterator, typename Context>                              \
-	bool parse_rule(                                                            \
-		::boost::spirit::x3::detail::rule_id<rule_type::id>                     \
-	  , Iterator& first, Iterator const& last                                   \
-	  , Context const& context, rule_type::attribute_type& attr);               \
+#define BOOST_SPIRIT_DECLARE_(r, data, rule_type) \
+	template <typename Iterator, typename Context> \
+	bool parse_rule( \
+		::boost::spirit::x3::detail::rule_id<rule_type::id> \
+	  , Iterator& first, auto const& last \
+	  , Context const& context, rule_type::attribute_type& attr); \
 	/***/
 
-#define BOOST_SPIRIT_DECLARE(...) BOOST_PP_SEQ_FOR_EACH(                        \
-	BOOST_SPIRIT_DECLARE_, _, BOOST_PP_VARIADIC_TO_SEQ(__VA_ARGS__))            \
+#define BOOST_SPIRIT_DECLARE(...) BOOST_PP_SEQ_FOR_EACH( \
+	BOOST_SPIRIT_DECLARE_, _, BOOST_PP_VARIADIC_TO_SEQ(__VA_ARGS__)) \
 	/***/
 
 #if BOOST_WORKAROUND(BOOST_MSVC, < 1910)
-#define BOOST_SPIRIT_DEFINE_(r, data, rule_name)                                \
-	using BOOST_PP_CAT(rule_name, _synonym) = decltype(rule_name);              \
-	template <typename Iterator, typename Context>                              \
-	inline bool parse_rule(                                                     \
+#define BOOST_SPIRIT_DEFINE_(r, data, rule_name) \
+	using BOOST_PP_CAT(rule_name, _synonym) = decltype(rule_name); \
+	template <typename Iterator, typename Context> \
+	inline bool parse_rule( \
 		::boost::spirit::x3::detail::rule_id<BOOST_PP_CAT(rule_name, _synonym)::id> \
-	  , Iterator& first, Iterator const& last                                   \
+	  , Iterator& first, auto const& last \
 	  , Context const& context, BOOST_PP_CAT(rule_name, _synonym)::attribute_type& attr) \
-	{                                                                           \
-		using rule_t = BOOST_JOIN(rule_name, _synonym);                         \
-		return ::boost::spirit::x3::detail                                      \
-			::rule_parser<typename rule_t::attribute_type, rule_t::id, true>    \
-			::call_rule_definition(                                             \
-				BOOST_JOIN(rule_name, _def), rule_name.name                     \
-			  , first, last, context, attr                                      \
-			  , ::boost::mpl::bool_<rule_t::force_attribute>());                \
-	}                                                                           \
+	{ \
+		using rule_t = BOOST_JOIN(rule_name, _synonym); \
+		return ::boost::spirit::x3::detail \
+			::rule_parser<typename rule_t::attribute_type, rule_t::id, true> \
+			::call_rule_definition( \
+				BOOST_JOIN(rule_name, _def), rule_name.name \
+			  , first, last, context, attr \
+			  , ::boost::mpl::bool_<rule_t::force_attribute>()); \
+	} \
 	/***/
 #else
-#define BOOST_SPIRIT_DEFINE_(r, data, rule_name)                                \
-	template <typename Iterator, typename Context>                              \
-	inline bool parse_rule(                                                     \
-		::boost::spirit::x3::detail::rule_id<decltype(rule_name)::id>           \
-	  , Iterator& first, Iterator const& last                                   \
-	  , Context const& context, decltype(rule_name)::attribute_type& attr)      \
-	{                                                                           \
-		using rule_t = decltype(rule_name);                                     \
-		return ::boost::spirit::x3::detail                                      \
-			::rule_parser<typename rule_t::attribute_type, rule_t::id, true>    \
-			::call_rule_definition(                                             \
-				BOOST_JOIN(rule_name, _def), rule_name.name                     \
-			  , first, last, context, attr                                      \
-			  , ::boost::mpl::bool_<rule_t::force_attribute>());                \
-	}                                                                           \
+#define BOOST_SPIRIT_DEFINE_(r, data, rule_name) \
+	template <typename Iterator, typename Context> \
+	inline bool parse_rule( \
+		::boost::spirit::x3::detail::rule_id<decltype(rule_name)::id> \
+	  , Iterator& first, auto const& last \
+	  , Context const& context, decltype(rule_name)::attribute_type& attr) \
+	{ \
+		using rule_t = decltype(rule_name); \
+		return ::boost::spirit::x3::detail \
+			::rule_parser<typename rule_t::attribute_type, rule_t::id, true> \
+			::call_rule_definition( \
+				BOOST_JOIN(rule_name, _def), rule_name.name \
+			  , first, last, context, attr \
+			  , ::boost::mpl::bool_<rule_t::force_attribute>()); \
+	} \
 	/***/
 #endif
 
-#define BOOST_SPIRIT_DEFINE(...) BOOST_PP_SEQ_FOR_EACH(                         \
-	BOOST_SPIRIT_DEFINE_, _, BOOST_PP_VARIADIC_TO_SEQ(__VA_ARGS__))             \
+#define BOOST_SPIRIT_DEFINE(...) BOOST_PP_SEQ_FOR_EACH( \
+	BOOST_SPIRIT_DEFINE_, _, BOOST_PP_VARIADIC_TO_SEQ(__VA_ARGS__)) \
 	/***/
 
-#define BOOST_SPIRIT_INSTANTIATE(rule_type, Iterator, Context)                  \
-	template bool parse_rule<Iterator, Context>(                                \
-		::boost::spirit::x3::detail::rule_id<rule_type::id>                     \
-	  , Iterator& first, Iterator const& last                                   \
-	  , Context const& context, rule_type::attribute_type&);                    \
+#define BOOST_SPIRIT_INSTANTIATE(rule_type, Iterator, Context) \
+	template bool parse_rule<Iterator, Context>( \
+		::boost::spirit::x3::detail::rule_id<rule_type::id> \
+	  , Iterator& first, Iterator const& last \
+	  , Context const& context, rule_type::attribute_type&); \
 	/***/
 
 

@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -21,7 +20,7 @@ namespace tc {
 		template <typename T, unsigned Lifetime>
 		struct temporary {
 			static_assert(std::is_object<T>::value);
-			static_assert(!tc::instance_tn<T, temporary>);
+			static_assert(!tc::instance_ta<T, temporary>);
 
 		private:
 			T&& m_ref;
@@ -31,18 +30,18 @@ namespace tc {
 
 		public:
 			template <typename U> requires std::same_as<std::remove_cvref_t<U>, std::remove_cv_t<T>> && std::is_convertible<std::remove_reference_t<U>*, T*>::value
-			constexpr explicit(std::is_lvalue_reference<U>::value && !std::is_const<T>::value) temporary(U&& ref) noexcept : m_ref(tc_move_always_even_const(ref)) {}
+			TC_DEBUGINLINE constexpr explicit(std::is_lvalue_reference<U>::value && !std::is_const<T>::value) temporary(U&& ref) noexcept : m_ref(tc_move_always_even_const(ref)) {}
  
 			template <typename U, unsigned OtherLifetime> requires std::same_as<std::remove_cvref_t<U>, std::remove_cv_t<T>> && std::is_convertible<std::remove_reference_t<U>*, T*>::value
-			constexpr explicit(OtherLifetime < Lifetime) temporary(temporary<U, OtherLifetime> const& other) noexcept : m_ref(tc_move_always_even_const(other.m_ref)) {}
+			TC_DEBUGINLINE constexpr explicit(OtherLifetime < Lifetime) temporary(temporary<U, OtherLifetime> const& other) noexcept : m_ref(tc_move_always_even_const(other.m_ref)) {}
 
-			constexpr operator T&() const& noexcept {
+			TC_DEBUGINLINE constexpr operator T&() const& noexcept {
 				return m_ref;
 			}
-			constexpr operator T&&() && noexcept { // overload needed for clang: https://godbolt.org/z/9sv9YsMsc
+			TC_DEBUGINLINE constexpr operator T&&() && noexcept { // overload needed for clang: https://godbolt.org/z/9sv9YsMsc
 				return tc_move_always_even_const(m_ref);
 			}
-			constexpr operator T&&() const&& noexcept {
+			TC_DEBUGINLINE constexpr operator T&&() const&& noexcept {
 				return tc_move_always_even_const(m_ref);
 			}
 		};
@@ -54,13 +53,26 @@ namespace tc {
 		struct remove_temporary_impl {
 			using type = T;
 		};
-		template <typename T> requires tc::instance_tn<T, tc::temporary>
+		template <typename T> requires tc::instance_ta<T, tc::temporary>
 		struct remove_temporary_impl<T> {
-			using type = boost::mp11::mp_first<typename tc::is_instance_tn<T, tc::temporary>::arguments>;
+			using type = boost::mp11::mp_first<typename tc::is_instance_ta<T, tc::temporary>::arguments>;
 		};
 	}
 	template <typename T>
 	using remove_ref_temporary_t = typename no_adl::remove_temporary_impl<std::remove_reference_t<T>>::type;
+	template <typename T>
+	using remove_cvref_temporary_t = typename no_adl::remove_temporary_impl<std::remove_cvref_t<T>>::type;
+
+	namespace no_adl {
+		template<typename Derived, typename Base>
+		struct reference_derived_from_impl : tc::constant<
+			tc::derived_from<tc::remove_ref_temporary_t<Derived>, Base>
+		> {
+			static_assert(tc::decayed<Base>);
+		};
+	}
+	template<typename Derived, typename Base>
+	concept reference_derived_from = no_adl::reference_derived_from_impl<Derived, Base>::value;
 
 	namespace no_adl { 
 		// We use a nested structure to have a single top-level instantiation for all traits.
@@ -89,17 +101,21 @@ namespace tc {
 	using canonicalize_temporary_t = typename temporary_trait_impl<T>::template apply<tc::temporary>;
 
 	template <typename T>
-	constexpr auto dangling_temporary_impl = false;
+	auto constexpr dangling_temporary_impl = false;
 	template <typename T>
 	constexpr auto dangling_temporary_impl<tc::temporary<T, 0>> = true;
 	template <typename T>
 	concept dangling_temporary = dangling_temporary_impl<tc::canonicalize_temporary_t<T>>;
 
 	//-------------------------------------------------------------------------------------------------------------------------
+	// tc_reference_as_temporary: if the expression is a reference, wraps it into a tc::temporary.
 	// tc_prvalue_as_temporary: if the expression is a prvalue, materializes it and wraps the rvalue reference into tc::temporary.
 	template <typename T>
-	using prvalue_as_temporary_t = std::conditional_t<std::is_reference<T>::value || tc::instance_tn<T, tc::temporary>, T, tc::temporary<T, 0>>;
+	using reference_as_temporary_t = std::conditional_t<std::is_reference<T>::value, tc::temporary<std::remove_reference_t<T>, 0>, T>;
+	template <typename T>
+	using prvalue_as_temporary_t = std::conditional_t<std::is_reference<T>::value || tc::instance_ta<T, tc::temporary> || tc::empty_type<T>, T, tc::temporary<T, 0>>;
 
+	#define tc_reference_as_temporary(...) static_cast<tc::reference_as_temporary_t<decltype((__VA_ARGS__))>>(__VA_ARGS__)
 	#define tc_prvalue_as_temporary(...) static_cast<tc::prvalue_as_temporary_t<decltype((__VA_ARGS__))>>(__VA_ARGS__)
 
 	//-------------------------------------------------------------------------------------------------------------------------
@@ -141,21 +157,21 @@ namespace tc {
 			using type = Result;
 		};
 
-		template <typename Result, typename ... Args> requires (tc::instance_tn<Args, tc::temporary> || ...)
+		template <typename Result, typename ... Args> requires (tc::instance_ta<Args, tc::temporary> || ...)
 		struct rewrap_temporary_impl<Result&&, Args...> {
-			static constexpr unsigned min_lifetime() noexcept {
+			static TC_CLANG_WORKAROUND_CONSTEVAL unsigned min_lifetime() noexcept {
 				// Hand-written implementation due to header dependencies.
 				auto result = static_cast<unsigned>(-1);
 				([&]{
-					if constexpr (tc::instance_tn<std::remove_reference_t<Args>, tc::temporary>) {
-						auto constexpr lifetime = boost::mp11::mp_second<typename tc::is_instance_tn<std::remove_reference_t<Args>, tc::temporary>::arguments>::value;
+					if constexpr (tc::instance_ta<std::remove_reference_t<Args>, tc::temporary>) {
+						static auto constexpr lifetime = boost::mp11::mp_second<typename tc::is_instance_ta<std::remove_reference_t<Args>, tc::temporary>::arguments>::value;
 						if (lifetime < result) result = lifetime;
 					}
 				}(), ...);
 				return result;
 			}
 
-			static_assert(!tc::instance_tn<Result, tc::temporary>, "not possible since we canonicalized, which doesn't allow rvalues to temporary");
+			static_assert(!tc::instance_ta<Result, tc::temporary>, "not possible since we canonicalized, which doesn't allow rvalues to temporary");
 			using type = tc::temporary<Result, min_lifetime()>;
 		};
 	}
@@ -173,8 +189,8 @@ namespace tc {
 	template <typename T>
 	using increment_lifetime_t = typename temporary_trait_impl<T>::template apply<increment_lifetime_impl>;
 
-	template <typename T, unsigned Lifetime> requires (0 < Lifetime) // dangling temporary returned from function
-	using decrement_lifetime_impl = tc::temporary<T, Lifetime - 1>;
+	template <typename T, unsigned Lifetime>
+	using decrement_lifetime_impl = std::conditional_t<0 == Lifetime, std::remove_cv_t<T>, tc::temporary<T, Lifetime - 1>>;
 	template <typename T>
 	using decrement_lifetime_t = typename temporary_trait_impl<T>::template apply<decrement_lifetime_impl>;
 
@@ -184,7 +200,7 @@ namespace tc {
 	//-------------------------------------------------------------------------------------------------------------------------
 	// Type traits specializations.
 	namespace no_adl {
-		template <typename Temporary, typename TTarget> requires tc::instance_tn<std::remove_reference_t<Temporary>, tc::temporary>
+		template <typename Temporary, typename TTarget> requires tc::instance_ta<std::remove_reference_t<Temporary>, tc::temporary>
 		struct is_safely_convertible_to_reference<Temporary, TTarget> {
 			static auto constexpr value
 				// temporary<T> is not safely convertible to an rvalue reference as that would throw away lifetime information
@@ -194,13 +210,16 @@ namespace tc {
 		};
 
 		// decay of a temporary<T> results in T - this also takes care of tc::common_type_t
-		template <typename T, unsigned Lifetime, bool bPreventSlicing>
-		struct decay<tc::temporary<T, Lifetime>, bPreventSlicing> : decay<T, bPreventSlicing> {};
+		template <typename T, unsigned Lifetime>
+		struct decay_impl<tc::temporary<T, Lifetime>> {
+			using type = tc::decay_t<T>;
+		};
 
 		// common_reference_t of a temporary and a reference results in a temporary of the underlying common reference
-		template <typename T0, typename T1> requires tc::instance_tn<std::remove_reference_t<T0>, tc::temporary> || tc::instance_tn<std::remove_reference_t<T1>, tc::temporary>
-		struct common_reference_impl<T0, T1> {
-			using type = tc::rewrap_temporary_t<tc::common_reference_t<tc::unwrap_temporary_t<T0>, tc::unwrap_temporary_t<T1>>, T0, T1>;
+		template <typename T0, typename T1, template<typename> typename T0Qual, template<typename> typename T1Qual> requires
+			tc::instance_ta<T0, tc::temporary> || tc::instance_ta<T1, tc::temporary>
+		struct common_reference_impl<T0, T1, T0Qual, T1Qual> {
+			using type = tc::rewrap_temporary_t<tc::common_reference_t<tc::unwrap_temporary_t<T0Qual<T0>>, tc::unwrap_temporary_t<T1Qual<T1>>>, T0Qual<T0>, T1Qual<T1>>;
 		};
 	}
 }

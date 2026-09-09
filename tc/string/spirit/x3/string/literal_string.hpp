@@ -38,7 +38,7 @@ namespace boost { namespace spirit { namespace x3
 		{}
 
 		template <typename Iterator, typename Context, typename Attribute_>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, Attribute_& attr) const
 		{
 			x3::skip_over(first, last, context);

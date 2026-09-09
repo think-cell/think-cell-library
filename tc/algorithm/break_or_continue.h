@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -17,10 +16,9 @@
 #include <functional>
 
 namespace tc {
+	TC_DEFINE_DISCARDABLE_ENUM(break_or_continue, BOOST_PP_EMPTY(), (break_)(continue_))
 
-	TC_DEFINE_ENUM(break_or_continue, BOOST_PP_EMPTY(), (break_)(continue_))
-
-	[[nodiscard]] inline constexpr tc::break_or_continue continue_if(tc::bool_context bCondition) noexcept {
+	[[nodiscard]] constexpr tc::break_or_continue continue_if(tc::bool_context bCondition) noexcept {
 		if( bCondition ) {
 			return tc::continue_;
 		} else {
@@ -32,10 +30,10 @@ namespace tc {
 	{ \
 		auto boc__ = (__VA_ARGS__); \
 		/* Inline constexpr bools as soon as "constexpr if" works properly in MSVC */ \
-		MODIFY_WARNINGS_BEGIN(((disable)(4189))) /* diable warning C4189 to workaround VS2022 17.0 compiler bug: https://developercommunity.visualstudio.com/t/unexpected-warning-c4189-with-vs170-preview-21/1489426 */ \
-		constexpr bool bAlwaysBreaks = std::is_same<decltype(boc__), tc::constant<tc::break_>>::value; \
-		constexpr bool bNeverBreaks = std::is_same<decltype(boc__), tc::constant<tc::continue_>>::value; \
-		MODIFY_WARNINGS_END \
+		tc_disable_warnings_begin(((MSVC)(4189))) /* diable warning C4189 to workaround VS2022 17.0 compiler bug: https://developercommunity.visualstudio.com/t/unexpected-warning-c4189-with-vs170-preview-21/1489426 */ \
+		static bool constexpr bAlwaysBreaks = std::same_as<decltype(boc__), tc::constant<tc::break_>>; \
+		static bool constexpr bNeverBreaks = std::same_as<decltype(boc__), tc::constant<tc::continue_>>; \
+		tc_disable_warnings_end \
 		if constexpr (bAlwaysBreaks) { \
 			return tc::constant<tc::break_>(); \
 		} \
@@ -58,12 +56,12 @@ namespace tc {
 		using is_break_or_continue = boost::mp11::mp_set_contains<boost::mp11::mp_list<tc::break_or_continue, tc::constant<tc::break_>, tc::constant<tc::continue_>>, BreakOrContinue>;
 
 		template<typename BreakOrContinue> requires is_break_or_continue<BreakOrContinue>::value
-		constexpr impl_t<BreakOrContinue> operator,(BreakOrContinue boc, impl_t<> const&) noexcept {
+		TC_DEBUGINLINE constexpr impl_t<BreakOrContinue> operator,(BreakOrContinue boc, impl_t<> const&) noexcept {
 			return {boc};
 		}
 		// The built-in "operator," would be fine, but this is needed to protect against other libraries that overload "operator," (e.g. boost::proto).
 		template<typename NotBreakOrContinue> requires (!is_break_or_continue<std::remove_cvref_t<NotBreakOrContinue>>::value)
-		constexpr impl_t<> const& operator,(NotBreakOrContinue&& /*notboc*/, impl_t<> const& _) noexcept {
+		TC_DEBUGINLINE constexpr impl_t<> const& operator,(NotBreakOrContinue&& /*notboc*/, impl_t<> const& _) noexcept {
 			return _;
 		}
 		// Built-in:
@@ -75,7 +73,7 @@ namespace tc {
 	}
 
 	template<typename Void> requires std::is_void<Void>::value
-	constexpr Void implicit_cast(tc::constant<tc::continue_>) noexcept {}
+	TC_DEBUGINLINE constexpr Void implicit_cast(tc::constant<tc::continue_>) noexcept {}
 
 
 	//////////////////////////////////////////////////////////////////////////
@@ -89,8 +87,18 @@ namespace tc {
 	concept nothrow_sinkable = tc::sinkable<Sink, Args...> && tc::nothrow_invocable<std::remove_cvref_t<Sink> const&, Args...>;
 
 	template<typename Sink, typename... Args>
-	constexpr auto continue_if_not_break(Sink const& sink, Args&&... args) return_decltype_MAYTHROW(
+	TC_DEBUGINLINE constexpr auto continue_if_not_break(Sink const& sink, Args&&... args) return_decltype_MAYTHROW(
 		tc_internal_continue_if_not_break(tc_invoke_pack(sink, tc_move_if_owned(args)))
+	)
+
+	template<typename Sink, typename Arg>
+	TC_DEBUGINLINE constexpr auto yield(Sink const& sink, Arg&& arg) return_decltype_MAYTHROW(
+		tc_internal_continue_if_not_break(tc_invoke(sink, tc_move_if_owned(arg)))
+	)
+
+	template<typename Sink, typename... Args TC_REQUIRES_CWG2369_WORKAROUND(1 < sizeof...(Args))
+	TC_DEBUGINLINE constexpr auto yield(Sink const& sink, Args&&... args) return_decltype_MAYTHROW(
+		tc::yield(sink, tc::tie(tc_move_if_owned(args)...))
 	)
 
 	namespace no_adl {
@@ -105,10 +113,10 @@ namespace tc {
 		private:
 			using base_t = tc::derivable_t<tc::decay_t<Func>>;
 		public:
-			movable_functor_adaptor_base(Func&& func) noexcept requires tc::safely_constructible_from<base_t, Func&&>
+			TC_DEBUGINLINE movable_functor_adaptor_base(Func&& func) noexcept requires tc::safely_constructible_from<base_t, Func&&>
 				: base_t(tc_move_if_owned(func)) {}
 			movable_functor_adaptor_base(movable_functor_adaptor_base&&) = default; // not noexcept to "inherit" exception-specifier from base class
-			movable_functor_adaptor_base(movable_functor_adaptor_base const& mfa) noexcept
+			TC_DEBUGINLINE movable_functor_adaptor_base(movable_functor_adaptor_base const& mfa) noexcept
 				: base_t(tc_move_always(tc::as_mutable(tc::base_cast<base_t>(mfa))))
 			{
 				// On the Mac, the std::function move ctor may actually copy our movable_functor_adaptor.
@@ -122,13 +130,13 @@ namespace tc {
 
 			// no return_decltype_..._MAYTHROW: type is still incomplete in function signature - tc::base_cast does not compile on clang
 			template<typename... Args> requires requires { std::declval<tc::decay_t<Func>&>()(std::declval<Args>()...); }
-			decltype(auto) operator()(Args&& ... args) & noexcept(noexcept(std::declval<tc::decay_t<Func>&>()(std::declval<Args>()...))) {
+			TC_DEBUGINLINE decltype(auto) operator()(Args&& ... args) & noexcept(noexcept(std::declval<tc::decay_t<Func>&>()(std::declval<Args>()...))) {
 				return tc::base_cast<tc::decay_t<Func>>(*this)(tc_move_if_owned(args)...);
 			}
 
 			// no return_decltype_..._MAYTHROW: type is still incomplete in function signature - tc::base_cast does not compile on clang
 			template<typename... Args> requires requires { std::declval<tc::decay_t<Func> const&>()(std::declval<Args>()...); }
-			decltype(auto) operator()(Args&& ... args) const& noexcept(noexcept(std::declval<tc::decay_t<Func> const&>()(std::declval<Args>()...))) {
+			TC_DEBUGINLINE decltype(auto) operator()(Args&& ... args) const& noexcept(noexcept(std::declval<tc::decay_t<Func> const&>()(std::declval<Args>()...))) {
 				return tc::base_cast<tc::decay_t<Func>>(*this)(tc_move_if_owned(args)...);
 			}
 		};
@@ -139,7 +147,7 @@ namespace tc {
 
 			// no return_decltype_..._MAYTHROW: type is still incomplete in function signature - tc::base_cast does not compile on clang
 			template<typename... Args> requires requires { tc::continue_if_not_break(std::declval<tc::decay_t<Func>&>(), std::declval<Args>()...); }
-			tc::break_or_continue operator()(Args&& ... args) & noexcept(noexcept(
+			TC_DEBUGINLINE tc::break_or_continue operator()(Args&& ... args) & noexcept(noexcept(
 				tc::continue_if_not_break(std::declval<tc::decay_t<Func>&>(), std::declval<Args>()...)
 			)) {
 				return tc::continue_if_not_break(tc::base_cast<tc::decay_t<Func>>(*this), tc_move_if_owned(args)...);
@@ -147,7 +155,7 @@ namespace tc {
 
 			// no return_decltype_..._MAYTHROW: type is still incomplete in function signature - tc::base_cast does not compile on clang
 			template<typename... Args> requires requires { tc::continue_if_not_break(std::declval<tc::decay_t<Func> const&>(), std::declval<Args>()...); }
-			tc::break_or_continue operator()(Args&& ... args) const& noexcept(noexcept(
+			TC_DEBUGINLINE tc::break_or_continue operator()(Args&& ... args) const& noexcept(noexcept(
 				tc::continue_if_not_break(std::declval<tc::decay_t<Func> const&>(), std::declval<Args>()...)
 			)) {
 				return tc::continue_if_not_break(tc::base_cast<tc::decay_t<Func>>(*this), tc_move_if_owned(args)...);
@@ -159,24 +167,24 @@ namespace tc {
 		private:
 			std::function< Ret(Args...) > m_func;
 		public:
-			move_only_function_base() noexcept {} // creates an empty function
-			move_only_function_base(std::nullptr_t) noexcept {} // creates an empty function
+			TC_DEBUGINLINE move_only_function_base() noexcept {} // creates an empty function
+			TC_DEBUGINLINE move_only_function_base(std::nullptr_t) noexcept {} // creates an empty function
 
-			move_only_function_base(move_only_function_base&& func) noexcept : m_func(tc_move(func).m_func) {}
-			move_only_function_base& operator=(move_only_function_base&& func) noexcept {
+			TC_DEBUGINLINE move_only_function_base(move_only_function_base&& func) noexcept : m_func(tc_move(func).m_func) {}
+			TC_DEBUGINLINE move_only_function_base& operator=(move_only_function_base&& func) noexcept {
 				m_func=tc_move(func).m_func;
 				return *this;
 			}
 
 			template< typename Func > requires
-				(!tc::decayed_derived_from<Func, move_only_function_base>) &&
+				(!tc::reference_derived_from<Func, move_only_function_base>) &&
 				tc::safely_constructible_from<movable_functor_adaptor<Ret, Func>, Func&&> &&
 				tc::safely_constructible_from<decltype(m_func), movable_functor_adaptor<Ret, Func>>
-			move_only_function_base(Func&& func) noexcept 
+			TC_DEBUGINLINE move_only_function_base(Func&& func) noexcept 
 				: m_func(movable_functor_adaptor<Ret, Func>(tc_move_if_owned(func)))
 			{
-				static_assert(!tc::decayed_derived_from<Func, std::function< Ret(Args...) >>);
-				// TODO: static_assert(!tc::decayed_derived_from<Func, std::move_only_function< Ret(Args...) >>);
+				static_assert(!tc::reference_derived_from<Func, std::function< Ret(Args...) >>);
+				// TODO: static_assert(!tc::reference_derived_from<Func, std::move_only_function< Ret(Args...) >>);
 				// Checking the noexcept value of the function call is commented out because
 				// 1. std::ref(func)'s operator() is not noexcept
 				// 2. tc::unordered_set's move ctor is not noexcept
@@ -186,7 +194,7 @@ namespace tc {
 
 			explicit operator bool() const& noexcept { tc_return_cast(m_func); }
 
-			Ret operator()(Args ... args) const& noexcept(bNoExcept) {
+			TC_DEBUGINLINE Ret operator()(Args ... args) const& noexcept(bNoExcept) {
 				return m_func(tc_move_if_owned(args)...);
 			}
 
@@ -220,7 +228,7 @@ namespace tc {
 	}
 
 	template<typename F0, typename... F>
-	bool cyclic_improve_impl(int n, int& nSkipRule, F0& f0, F&... f) {
+	bool cyclic_improve_impl(int n, int& nSkipRule, F0& f0, F&... f) MAYTHROW {
 		if (n != nSkipRule && f0()) {
 			nSkipRule = n;
 			return true;
@@ -230,7 +238,7 @@ namespace tc {
 	}
 
 	template< typename... F >
-	bool cyclic_improve(F... f) noexcept {
+	bool cyclic_improve(F... f) noexcept((... && noexcept(f()))) {
 		int nSkipRule=-1;
 		while(cyclic_improve_impl(0, nSkipRule, f...)) {}
 		return -1 != nSkipRule;

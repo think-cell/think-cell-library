@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -10,19 +9,19 @@
 #include "../unittest.h"
 #include "take_while.h"
 #include "make_range.h"
-#include "../algorithm/for_each_xxx.h"
+#include "../algorithm/filter_inplace.h"
 #include "../algorithm/append.h"
 
-UNITTESTDEF(GeneratorRangeTakeWhile) {
+TC_STATIC_UNIT_TEST_DEFINE(GeneratorRangeTakeWhile) {
 	auto GeneratorRange = tc::generator_range_output<int>([](auto const& sink) noexcept -> tc::break_or_continue {
-		tc_return_if_break(tc::continue_if_not_break(sink, 1))
-		tc_return_if_break(tc::continue_if_not_break(sink, 2))
+		tc_return_if_break(tc::yield(sink, 1))
+		tc_return_if_break(tc::yield(sink, 2))
 		_ASSERTFALSE;
-		tc_return_if_break(tc::continue_if_not_break(sink, 3))
+		tc_return_if_break(tc::yield(sink, 3))
 		return tc::continue_;
 	});
 
-	static_assert(std::is_same<int, tc::range_value_t<decltype(tc::take_while(GeneratorRange))>>::value);
+	static_assert(std::same_as<int, tc::range_value_t<decltype(tc::take_while(GeneratorRange))>>);
 
 	tc::for_each(
 		tc::take_while(
@@ -37,14 +36,14 @@ UNITTESTDEF(GeneratorRangeTakeWhile) {
 		}
 	);
 
-	auto vecn = tc::explicit_cast<tc::vector<int>>(tc::make_range(1,2,3,4));
-	static_assert(std::is_same<
+	auto vecn = tc::make<tc::vector<int>>(tc::make_range(1,2,3,4));
+	static_assert(std::same_as<
 		decltype(tc::for_each(vecn,tc::noop())),
 		tc::constant<tc::continue_>
-	>::value);
+	>);
 
 	auto rng = tc::take_while(vecn,[](auto const n) noexcept { return n<3; });
-	static_assert(std::is_same<tc::vector<int>&, decltype(rng.base_range())>::value);
+	static_assert(std::same_as<tc::vector<int>&, decltype(rng.base_range())>);
 
 	tc::for_each(rng, [](auto const n) noexcept {
 		_ASSERT(1==n || 2==n);
@@ -53,10 +52,10 @@ UNITTESTDEF(GeneratorRangeTakeWhile) {
 	auto itBegin = tc::begin(rng);
 	auto const itEnd = tc::end(rng);
 	_ASSERT(itBegin != itEnd);
-	_ASSERTEQUAL(1, *itBegin);
+	_ASSERTEQUAL(*itBegin, 1);
 	++itBegin;
 	_ASSERT(itBegin != itEnd);
-	_ASSERTEQUAL(2, *itBegin);
+	_ASSERTEQUAL(*itBegin, 2);
 	++itBegin;
 	_ASSERT(itBegin == itEnd);
 }

@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -9,7 +8,8 @@
 #pragma once
 
 #include "type_traits_fwd.h"
-#include "explicit_cast.h"
+#include "bitfield.h"
+#include "make.h"
 
 namespace tc {
 	namespace no_adl {
@@ -36,26 +36,29 @@ namespace tc {
 
 	template<int nBits>
 	using uint_least_t = typename no_adl::uint_least<nBits>::type;
-	
-	namespace actual_integer_like_detail {
-		template<typename T>
-		inline constexpr bool actual_integer_like_impl = tc::actual_integer<T>;
-	}
-	template<typename T>
-	concept actual_integer_like = actual_integer_like_detail::actual_integer_like_impl<T>;
 
-	namespace floating_point_like_detail {
-		template<typename T>
-		inline constexpr bool floating_point_like_impl = std::floating_point<T>;
+	namespace no_adl {
+		template<tc::actual_integer_like T> requires (!tc::actual_integer<T>)
+		struct make_signed<T> {
+			using type = std::conditional_t<tc::is_signed<T>::value, T, tc::int_least_t<std::numeric_limits<T>::digits>>;
+		};
+
+		template<tc::actual_integer_like T> requires (!tc::actual_integer<T>)
+		struct make_unsigned<T> {
+			using type = std::conditional_t<tc::is_signed<T>::value, tc::uint_least_t<std::numeric_limits<T>::digits>, T>;
+		};
 	}
-	template<typename T>
-	concept floating_point_like = floating_point_like_detail::floating_point_like_impl<T>;
+
+	template <typename T>
+	constexpr int max_digits10 = (tc::static_verify<std::floating_point<T>>, std::numeric_limits<T>::max_digits10);
+
+	template <std::integral T>
+	constexpr int max_digits10<T> = std::numeric_limits<T>::digits10 + 1;
 
 	// checks whether arithmetic operations Lhs op Rhs preserve values of Lhs and Rhs (vs. silently converting one to unsigned)
 	template< typename Lhs, typename Rhs >
 	struct arithmetic_operation_preserves_sign : tc::constant<
-		// std::is_signed is false for non-arithmetic (e.g., user-defined) types. In this case, we check that the result of addition is signed. This presumably ensures that there is no silent conversion to unsigned.
-		(!std::is_signed<Lhs>::value && !std::is_signed<Rhs>::value) || std::is_signed<decltype(std::declval<Lhs>()+std::declval<Rhs>())>::value
+		(!tc::is_signed<Lhs>::value && !tc::is_signed<Rhs>::value) || tc::is_signed<decltype(std::declval<Lhs>()+std::declval<Rhs>())>::value
 	> {
 		static_assert(tc::actual_integer<Lhs>);
 		static_assert(tc::actual_integer<Rhs>);
@@ -65,7 +68,7 @@ namespace tc {
 	static_assert( tc::arithmetic_operation_preserves_sign<unsigned char, int>::value );
 
 	template<typename Lhs, typename Rhs, typename T>
-	constexpr auto prepare_argument(T t) noexcept {
+	TC_DEBUGINLINE constexpr auto prepare_argument(T t) noexcept {
 		if constexpr( tc::arithmetic_operation_preserves_sign<Lhs,Rhs>::value ) {
 			return t;
 		} else {
@@ -73,51 +76,62 @@ namespace tc {
 		}
 	}
 
-	template< typename Lhs, tc::actual_integer Rhs> requires tc::actual_integer<Lhs> || tc::char_type<Lhs>
+	template< typename Lhs, tc::actual_integer Rhs> requires tc::actual_integer<Lhs> || tc::actual_char<Lhs>
 	[[nodiscard]] constexpr Lhs add( Lhs lhs, Rhs rhs ) noexcept {
-		if constexpr( std::is_signed<Lhs>::value ) {
+		if constexpr( tc::is_signed<Lhs>::value ) {
 			// does not rely on implementation-defined truncation of integers
-			tc_return_cast( lhs+tc::explicit_cast< std::make_signed_t<decltype(lhs+rhs)>>(rhs) );
+			tc_return_cast( lhs+tc::make< std::make_signed_t<decltype(lhs+rhs)>>(rhs) );
 		} else {
 			// modulo semantics, both arguments are zero- or sign-extended to unsigned and the result truncated
 			return static_cast<Lhs>(lhs+rhs);
 		}
 	}
 
-	template< typename Lhs, tc::actual_integer Rhs> requires tc::actual_integer<Lhs> || tc::char_type<Lhs>
+	template< typename Lhs, tc::actual_integer Rhs> requires tc::actual_integer<Lhs> || tc::actual_char<Lhs>
 	[[nodiscard]] constexpr Lhs sub( Lhs lhs, Rhs rhs ) noexcept {
-		if constexpr( std::is_signed<Lhs>::value ) {
+		if constexpr( tc::is_signed<Lhs>::value ) {
 			// does not rely on implementation-defined truncation of integers
-			tc_return_cast( lhs-tc::explicit_cast< std::make_signed_t<decltype(lhs-rhs)>>(rhs) );
+			tc_return_cast( lhs-tc::make< std::make_signed_t<decltype(lhs-rhs)>>(rhs) );
 		} else {
 			// modulo semantics, both arguments are zero- or sign-extended to unsigned and the result truncated
 			return static_cast<Lhs>(lhs-rhs);
 		}
 	}
 
-	template<typename T>
-	constexpr T& assign_add(T& lhs, T rhs) noexcept {
-		static_assert( tc::actual_integer<T> );
-		_ASSERTE( lhs < 0
-			? std::numeric_limits<T>::lowest() - lhs <= rhs
-			: rhs <= std::numeric_limits<T>::max() - lhs
+	template <typename T>
+	[[nodiscard]] constexpr T checked_add(T const lhs, T const rhs) noexcept {
+		static_assert(tc::actual_integer<T>);
+		_ASSERTE(
+			lhs < 0
+				? std::numeric_limits<T>::lowest() - lhs <= rhs
+				: rhs <= std::numeric_limits<T>::max() - lhs
 		);
-		return lhs += rhs;
+		return lhs+rhs;
 	}
 
-	template<typename T>
-	constexpr T& assign_mul(T& lhs, T rhs) noexcept {
-		static_assert( tc::actual_integer<T> );
+	template <typename T>
+	constexpr T& assign_checked_add(T& lhs, T const rhs) noexcept {
+		return (lhs = checked_add(lhs, rhs));
+	}
+
+	template <typename T>
+	[[nodiscard]] constexpr T checked_mul(T const lhs, T const rhs) noexcept {
+		static_assert(tc::actual_integer<T>);
 		_ASSERTE(
 			lhs <= 0
 				? rhs <= 0
 					? 0 == lhs || std::numeric_limits<T>::max() / lhs <= rhs
-					: 0 == rhs || std::numeric_limits<T>::lowest() / rhs <= lhs
+					: std::numeric_limits<T>::lowest() / rhs <= lhs
 				: rhs <= 0
 					? std::numeric_limits<T>::lowest() / lhs <= rhs
 					: rhs <= std::numeric_limits<T>::max() / lhs
 		);
-		return lhs *= rhs;
+		return lhs * rhs;
+	}
+
+	template <typename T>
+	constexpr T& assign_checked_mul(T& lhs, T const rhs) noexcept {
+		return (lhs = checked_mul(lhs, rhs));
 	}
 
 	template<typename B, typename E>
@@ -131,17 +145,30 @@ namespace tc {
 			R rbase = base;
 			for (;;) {
 				if( 1 == exp % 2 ) {
-					tc::assign_mul(result, rbase);
+					tc::assign_checked_mul(result, rbase);
 				}
 				exp /= 2;
 				if( 0 == exp ) {
 					break;
 				}
-				tc::assign_mul(rbase, rbase);
+				tc::assign_checked_mul(rbase, rbase);
 			}
 		} else {
 			_ASSERTE( 0 != base );
 		}
 		return result;
+	}
+
+	template <typename T>
+	[[nodiscard]] constexpr int log10floor(T const t) noexcept {
+		static_assert(tc::actual_integer<T>);
+		if constexpr (tc::is_signed<T>::value) {
+			return log10floor(tc::as_unsigned(t));
+		} else {
+			_ASSERTE(0 < t);
+			// From Hacker's Delight, Second Edition.
+			auto const y = std::numeric_limits<T>::digits10 * tc::index_of_most_significant_bit(t) / std::numeric_limits<T>::digits;
+			return y + (tc::pow(tc::make<T>(10), y + 1) <= t ? 1 : 0);
+		}
 	}
 }

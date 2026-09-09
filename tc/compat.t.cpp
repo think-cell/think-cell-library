@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -11,14 +10,9 @@
 #include "container/container.h" // tc::vector
 #include "container/insert.h"
 #include "range/filter_adaptor.h"
-
+#include "algorithm/append.h"
 
 #include <array>
-
-MODIFY_WARNINGS_BEGIN(((disable)(4018)))
-#include <boost/range/category.hpp>
-#include <boost/range/iterator_range.hpp>
-MODIFY_WARNINGS_END
 
 namespace lookup {
 	struct NoBegin final {};
@@ -27,11 +21,9 @@ namespace lookup {
 namespace {
 	using HasStdBegin = tc::vector<int>;
 	using HasNoBegin = lookup::NoBegin;
-	using HasBoostBegin = boost::iterator_range< tc::iterator_t<std::array<unsigned long,1> const> >;
 
-	STATIC_ASSERT(tc::range_with_iterators<HasStdBegin>);
-	STATIC_ASSERT(tc::range_with_iterators<HasBoostBegin>);
-	STATIC_ASSERT(!tc::range_with_iterators<HasNoBegin>);
+	static_assert(tc::range_with_iterators<HasStdBegin>);
+	static_assert(!tc::range_with_iterators<HasNoBegin>);
 
 	struct TransFilterTest final {
 		template <typename T>
@@ -56,18 +48,18 @@ namespace {
 		// This is where it gets weird, as soon as you somehow use has_range_iterator<WlFilterdList> (here at class scope)
 		// things go crashing down, even though has_range_iterator<WlFilterdList> is perfectly fine one line later at function scope
 
-		using WlFilterdTransformedList = tc::transform_adaptor<decltype(&transf_times_100), WlFilterdList, true>; STATIC_ASSERT(tc::range_with_iterators<WlFilterdList>);
+		using WlFilterdTransformedList = tc::transform_adaptor<decltype(&transf_times_100), WlFilterdList>; static_assert(tc::range_with_iterators<WlFilterdList>);
 		//using WlFilterdTransformedList = transform_adaptor<decltype(&transf_times_100), WlFilterdList, tc::range_with_iterators<WlFilterdList>>;
 		//using WlFilterdTransformedList = transform_adaptor<decltype(&transf_times_100), WlFilterdList>;
 		WlFilterdTransformedList getWlFilterdTransformedList() const& noexcept {
-			STATIC_ASSERT(tc::range_with_iterators<WlFilterdList>);
-			STATIC_ASSERT(tc::range_with_iterators<WlFilterdTransformedList>);
+			static_assert(tc::range_with_iterators<WlFilterdList>);
+			static_assert(tc::range_with_iterators<WlFilterdTransformedList>);
 
 			return  tc::transform(getWlFilterdList(), &transf_times_100 );
 		}
 
 		TransFilterTest() noexcept {
-			TEST_init_hack(tc::vector, wrapped_long, list, {wrapped_long(1),wrapped_long(2),wrapped_long(3),wrapped_long(4),wrapped_long(5),wrapped_long(6)});
+			tc_auto_cref(list, tc::make<tc::vector<wrapped_long>>(tc::iota(1, 7)));
 			m_list = list;
 		}
 
@@ -76,47 +68,21 @@ namespace {
 	};
 
 
-UNITTESTDEF( TransFilterTest ) {
+TC_UNIT_TEST_DEFINE( TransFilterTest ) {
 
 	TransFilterTest t;
-	tc_auto_cref( res, t.getWlFilterdTransformedList() );
+	[[maybe_unused]] tc_auto_cref( res, t.getWlFilterdTransformedList() );
 
-	UNUSED_TEST_VARIABLE(res);
-	TEST_init_hack(tc::vector, std::size_t, original, {std::size_t(300), std::size_t(500)});
+	tc_auto_cref(original, tc::make<tc::vector>(tc::make_array(tc::aggregate_tag, std::size_t(300), std::size_t(500))));
 }
 
-UNITTESTDEF( boost_iterator_range_compat ) {
-
-	TEST_init_hack(tc::vector, unsigned long, original, {1,2,3,4,5,6,7,8});
-	tc::vector<unsigned long> v = original;
-
-	TEST_init_hack(tc::vector, unsigned long, baul_exp, {6});
-	std::array<unsigned long, 1> baul; tc::front(baul) = 6;
-
-	auto mutable_range = boost::make_iterator_range(v); TEST_RANGE_LENGTH(mutable_range, 8);
-	TEST_RANGE_EQUAL(original, mutable_range);
-
-	boost::iterator_range< tc::iterator_t<std::array<unsigned long,1> const> > const baul_r = boost::make_iterator_range(baul);
-
-	STATIC_ASSERT(tc::range_with_iterators<decltype(baul)>);
-
-	TEST_RANGE_EQUAL(baul_exp, baul_r);
-
-	auto baul_our_r = tc::all(baul);
-	TEST_RANGE_EQUAL(baul_exp, baul_our_r);
-
-}
-
-UNITTESTDEF( boost_range_traits_compat ) {
-	TEST_init_hack(tc::vector, unsigned long, original, {1,2,3,4,5,6,7,8});
-	TEST_init_hack(tc::vector, unsigned long, exp, {2,4,6,8});
+TC_UNIT_TEST_DEFINE(std_range_traits_compat) {
+	tc_auto_cref(original, tc::make<tc::vector<unsigned long>>(tc::iota(1, 9)));
+	tc_auto_cref(exp, tc::make<tc::vector<unsigned long>>(tc::make_array(tc::aggregate_tag, 2,4,6,8)));
 
 	auto fr = tc::filter(original, [](unsigned long const i) noexcept { return i%2==0; });
 
-	STATIC_ASSERT(std::is_same<decltype(std::begin(fr)), decltype(tc::begin(fr))>::value);
-
-	auto bir = boost::make_iterator_range(fr);
-	TEST_RANGE_EQUAL(exp, bir);
+	static_assert(std::same_as<decltype(std::begin(fr)), decltype(tc::begin(fr))>);
 }
 
 struct inner final {
@@ -134,26 +100,25 @@ struct outer final {
 	tc::vector<inner> m_in;
 
 	outer() noexcept {
-		TEST_init_hack(tc::vector, inner, tmp, {1,2,3,4,5,6,7,8});
+		tc_auto_cref(tmp, tc::make<tc::vector<inner>>(tc::iota(1, 9)));
 		m_in = tmp;
 	}
 
-	using TRange = tc::filter_adaptor< filter_stub, tc::transform_adaptor< free_id, tc::vector<inner> const& , true>, true >;
-	TRange trans_range() & noexcept {
+	auto trans_range() & noexcept {
 		return tc::filter( tc::transform(tc::as_const(m_in), free_id()), filter_stub() );
 	}
 };
 
-UNITTESTDEF( deduce_traits ) {
-	TEST_init_hack(tc::vector, int, exp, {100,200,300,400,500,600,700,800});
+TC_UNIT_TEST_DEFINE( deduce_traits ) {
+	tc_auto_cref(exp, tc::make<tc::vector>(tc::make_array(tc::aggregate_tag, 100,200,300,400,500,600,700,800)));
 	outer o;
 
 	auto trange = tc::filter(tc::transform(tc::as_const(o.m_in), free_id()), filter_stub());
-	TEST_RANGE_EQUAL( exp, trange );
+	TC_TEST_RANGE_EQUAL( exp, trange );
 
 	tc::vector<int> res;
 	tc::for_each( o.trans_range(), [&](int const id) noexcept { tc::cont_emplace_back(res, id); } );
-	TEST_RANGE_EQUAL(exp, res);
+	TC_TEST_RANGE_EQUAL(exp, res);
 }
 
 }

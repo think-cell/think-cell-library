@@ -10,7 +10,16 @@
 	</Type>
 
 	<Type Name="tc::NQE::dense_map&lt;*,*&gt;">
-		<DisplayString>dense_map</DisplayString>
+		<DisplayString Condition="m_a.m_a[0] &amp;&amp; sizeof(m_a)/sizeof(void*) == 1" Optional="true">dense_map [{m_a[0]}]</DisplayString>
+		<DisplayString Condition="m_a.m_a[0] &amp;&amp; sizeof(m_a)/sizeof(void*) == 2" Optional="true">dense_map [{m_a[0]}, {m_a[1]}]</DisplayString>
+		<DisplayString Condition="m_a.m_a[0] &amp;&amp; sizeof(m_a)/sizeof(void*) == 3" Optional="true">dense_map [{m_a[0]}, {m_a[1]}, {m_a[2]}]</DisplayString>
+		<DisplayString Condition="m_a.m_a[0] &amp;&amp; sizeof(m_a)/sizeof(void*) >= 4" Optional="true">dense_map [{m_a[0]}, {m_a[1]}, {m_a[2]}, {m_a[3]}, ...]</DisplayString>
+		
+		<DisplayString Condition="sizeof(m_a)/sizeof(m_a[0]) == 1">dense_map [{m_a[0]}]</DisplayString>
+		<DisplayString Condition="sizeof(m_a)/sizeof(m_a[0]) == 2">dense_map [{m_a[0]}, {m_a[1]}]</DisplayString>
+		<DisplayString Condition="sizeof(m_a)/sizeof(m_a[0]) == 3">dense_map [{m_a[0]}, {m_a[1]}, {m_a[2]}]</DisplayString>
+		<DisplayString Condition="sizeof(m_a)/sizeof(m_a[0]) >= 4">dense_map [{m_a[0]}, {m_a[1]}, {m_a[2]}, {m_a[3]}, ...]</DisplayString>
+		
 		<Expand>
 			<CustomListItems Condition="m_a.m_a[0]" Optional="true">
 				<Variable Name="index" InitialValue="0" />

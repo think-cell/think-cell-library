@@ -33,14 +33,14 @@ namespace boost { namespace spirit { namespace x3
 
 		template <typename Iterator, typename Attribute>
 		static bool
-		parse_n(Iterator& first, Iterator const& last, Attribute& attr_)
+		parse_n(Iterator& first, auto const& last, Attribute& attr_)
 		{
 			return extract_uint<T, 10, 1, -1>::call(first, last, attr_);
 		}
 
 		template <typename Iterator>
 		static bool
-		parse_dot(Iterator& first, Iterator const& last)
+		parse_dot(Iterator& first, auto const& last)
 		{
 			if (first == last || *first != '.')
 				return false;
@@ -50,14 +50,14 @@ namespace boost { namespace spirit { namespace x3
 
 		template <typename Iterator, typename Attribute>
 		static bool
-		parse_frac_n(Iterator& first, Iterator const& last, Attribute& attr_)
+		parse_frac_n(Iterator& first, auto const& last, Attribute& attr_)
 		{
 			return extract_uint<T, 10, 1, -1, true>::call(first, last, attr_);
 		}
 
 		template <typename Iterator>
 		static bool
-		parse_exp(Iterator& first, Iterator const& last)
+		parse_exp(Iterator& first, auto const& last)
 		{
 			if (first == last || (*first != 'e' && *first != 'E'))
 				return false;
@@ -67,7 +67,7 @@ namespace boost { namespace spirit { namespace x3
 
 		template <typename Iterator>
 		static bool
-		parse_exp_n(Iterator& first, Iterator const& last, int& attr_)
+		parse_exp_n(Iterator& first, auto const& last, int& attr_)
 		{
 			return extract_int<int, 10, 1, -1>::call(first, last, attr_);
 		}
@@ -88,7 +88,7 @@ namespace boost { namespace spirit { namespace x3
 		///////////////////////////////////////////////////////////////////////
 		template <typename Iterator, typename Attribute>
 		static bool
-		parse_nan(Iterator& first, Iterator const& last, Attribute& attr_)
+		parse_nan(Iterator& first, auto const& last, Attribute& attr_)
 		{
 			if (first == last)
 				return false;   // end of input reached
@@ -119,7 +119,7 @@ namespace boost { namespace spirit { namespace x3
 
 		template <typename Iterator, typename Attribute>
 		static bool
-		parse_inf(Iterator& first, Iterator const& last, Attribute& attr_)
+		parse_inf(Iterator& first, auto const& last, Attribute& attr_)
 		{
 			if (first == last)
 				return false;   // end of input reached
@@ -147,7 +147,7 @@ namespace boost { namespace spirit { namespace x3
 	{
 		template <typename Iterator>
 		static bool
-		parse_sign(Iterator& first, Iterator const& last)
+		parse_sign(Iterator& first, auto const& last)
 		{
 			return extract_sign(first, last);
 		}

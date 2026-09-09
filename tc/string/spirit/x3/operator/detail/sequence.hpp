@@ -233,7 +233,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 	template <typename Parser, typename Iterator, typename Context
 	  , typename RContext, typename Attribute, typename AttributeCategory>
 	bool parse_sequence(
-		Parser const& parser, Iterator& first, Iterator const& last
+		Parser const& parser, Iterator& first, auto const& last
 	  , Context const& context, RContext& rcontext, Attribute& attr
 	  , AttributeCategory)
 	{
@@ -265,7 +265,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 	typename enable_if_c<pass_sequence_container_attribute<Parser, Context>, bool>::type
 	parse_sequence_container(
 		Parser const& parser
-	  , Iterator& first, Iterator const& last, Context const& context
+	  , Iterator& first, auto const& last, Context const& context
 	  , RContext& rcontext, Attribute& attr)
 	{
 		return parser.parse(first, last, context, rcontext, attr);
@@ -276,7 +276,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 	typename disable_if_c<pass_sequence_container_attribute<Parser, Context>, bool>::type
 	parse_sequence_container(
 		Parser const& parser
-	  , Iterator& first, Iterator const& last, Context const& context
+	  , Iterator& first, auto const& last, Context const& context
 	  , RContext& rcontext, Attribute& attr)
 	{
 		return parse_into_container(parser, first, last, context, rcontext, attr);
@@ -285,7 +285,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 	template <typename Parser, typename Iterator, typename Context
 	  , typename RContext, typename Attribute>
 	bool parse_sequence(
-		Parser const& parser , Iterator& first, Iterator const& last
+		Parser const& parser , Iterator& first, auto const& last
 	  , Context const& context, RContext& rcontext, Attribute& attr
 	  , traits::container_attribute)
 	{
@@ -300,7 +300,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 	template <typename Parser, typename Iterator, typename Context
 	  , typename RContext, typename Attribute>
 	bool parse_sequence_assoc(
-		Parser const& parser , Iterator& first, Iterator const& last
+		Parser const& parser , Iterator& first, auto const& last
 	  , Context const& context, RContext& rcontext, Attribute& attr, mpl::false_ /*should_split*/)
 	{
 	    return parse_into_container(parser, first, last, context, rcontext, attr);
@@ -309,7 +309,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 	template <typename Parser, typename Iterator, typename Context
 	  , typename RContext, typename Attribute>
 	bool parse_sequence_assoc(
-		Parser const& parser , Iterator& first, Iterator const& last
+		Parser const& parser , Iterator& first, auto const& last
 	  , Context const& context, RContext& rcontext, Attribute& attr, mpl::true_ /*should_split*/)
 	{
 		Iterator save = first;
@@ -323,7 +323,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 	template <typename Parser, typename Iterator, typename Context
 	  , typename RContext, typename Attribute>
 	bool parse_sequence(
-		Parser const& parser, Iterator& first, Iterator const& last
+		Parser const& parser, Iterator& first, auto const& last
 	  , Context const& context, RContext& rcontext, Attribute& attr
 	  , traits::associative_attribute)
 	{
@@ -363,7 +363,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		template <typename Iterator, typename Attribute>
 		static bool call(
 			parser_type const& parser
-		  , Iterator& first, Iterator const& last
+		  , Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr, mpl::false_)
 		{
 			// inform user what went wrong if we jumped here in attempt to
@@ -388,7 +388,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		template <typename Iterator, typename Attribute>
 		static bool call(
 			parser_type const& parser
-		  , Iterator& first, Iterator const& last
+		  , Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr, mpl::true_)
 		{
 			return parse_into_container_base_impl<parser_type>::call(
@@ -398,7 +398,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		template <typename Iterator, typename Attribute>
 		static bool call(
 			parser_type const& parser
-		  , Iterator& first, Iterator const& last
+		  , Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr)
 		{
 			typedef typename

@@ -28,7 +28,7 @@ namespace boost { namespace spirit { namespace x3
 		  : base_type(subject) {}
 
 		template <typename Iterator, typename Context, typename RContext>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, unused_type) const
 		{
 			return this->subject.parse(first, last, context, rcontext, unused);
@@ -45,7 +45,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 	};
 
-	constexpr auto omit = omit_gen{};
+	inline constexpr auto omit = omit_gen{};
 }}}
 
 #endif

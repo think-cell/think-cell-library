@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -17,8 +16,8 @@ namespace tc {
 		template<typename It>
 		struct iterator_cache final : tc::nonmovable /*m_ref may contain pointer into m_it*/ {
 		private:
-			PRIVATE_MEMBER_PUBLIC_ACCESSOR(It, m_it)
-			tc::reference_or_value< typename std::iterator_traits<It>::reference > m_ref;
+			TC_PRIVATE_MEMBER_PUBLIC_ACCESSOR(It, m_it)
+			tc::reference_or_value< std::iter_reference_t<It> > m_ref;
 
 		public:
 			constexpr iterator_cache(It it) noexcept
@@ -28,7 +27,7 @@ namespace tc {
 
 			constexpr iterator_cache& operator=(It it) & noexcept {
 				m_it=tc_move(it);
-				m_ref = tc::reference_or_value<typename std::iterator_traits<It>::reference>(tc::aggregate_tag, *m_it);
+				m_ref = tc::reference_or_value< std::iter_reference_t<It> >(tc::aggregate_tag, *m_it);
 				return *this;
 			}
 

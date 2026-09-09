@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -32,19 +31,19 @@ namespace {
 	}
 }
 
-UNITTESTDEF(conditional_range) {
-	tc_static_auto_constexpr_lambda(verify) = [](auto&& rng1, auto&& rng2) {
+TC_UNIT_TEST_DEFINE(conditional_range) {
+	static auto constexpr verify = [](auto&& rng1, auto&& rng2) noexcept {
 		auto const select_first = make_select_range(0, tc_lazy(rng1), tc_lazy(rng2));
-		TEST_RANGE_EQUAL(select_first, rng1); // generator
+		TC_TEST_RANGE_EQUAL(select_first, rng1); // generator
 		_ASSERT(iterator_range_equal(select_first, rng1)); // iterator
 
 		auto const select_second = make_select_range(1, tc_lazy(rng1), tc_lazy(rng2));
-		TEST_RANGE_EQUAL(select_second, rng2); // generator
+		TC_TEST_RANGE_EQUAL(select_second, rng2); // generator
 		_ASSERT(iterator_range_equal(select_second, rng2)); // iterator
 
-		auto const find_null = tc::find_first<tc::return_element_or_null>(tc::take(select_first, tc_modified(tc::begin(select_first), ++_)), tc::front(rng2));
+		auto const find_null = tc::find_first<tc::return_element_or_null>(tc::take(select_first, tc::next(tc::begin(select_first))), tc::front(rng2));
 		_ASSERT(!find_null);
-		auto const find_elem = tc::find_first<tc::return_element_or_null>(tc::take(select_second, tc_modified(tc::begin(select_second), ++_)), tc::front(rng2));
+		auto const find_elem = tc::find_first<tc::return_element_or_null>(tc::take(select_second, tc::next(tc::begin(select_second))), tc::front(rng2));
 		_ASSERTEQUAL(find_elem, tc::begin(select_second));
 
 		return select_first;
@@ -53,7 +52,7 @@ UNITTESTDEF(conditional_range) {
 	auto different_indices = verify(std::vector{1, 2, 3}, std::list{4, 5});
 	static_assert(std::same_as<tc::index_t<decltype(different_indices)>, std::variant<tc::index_t<std::vector<int>>, tc::index_t<std::list<int>>>>);
 
-	[[maybe_unused]] auto same_index = verify(std::vector{1, 2, 3}, tc::transform(std::vector{4, 5}, tc::identity{}));
+	[[maybe_unused]] auto same_index = verify(std::vector{1, 2, 3}, tc::transform(std::vector{4, 5}, std::identity{}));
 	// TODO, size optimization: STATICASSERTEQUAL(sizeof(tc::index_t<decltype(same_index)>), sizeof(tc::index_t<std::vector<int>>));
 
 	auto same_iterator = verify(std::vector{1, 2, 3}, std::vector{4, 5});

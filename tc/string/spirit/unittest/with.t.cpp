@@ -29,7 +29,7 @@ struct my_rule_class
 	}
 };
 
-UNITTESTDEF(x3_test_with)
+TC_UNIT_TEST_DEFINE(x3_test_with)
 {
 	using spirit_test::test_attr;
 	using spirit_test::test;

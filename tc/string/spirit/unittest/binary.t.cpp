@@ -10,7 +10,7 @@
 #include <boost/predef/other/endian.h>
 
 ///////////////////////////////////////////////////////////////////////////////
-UNITTESTDEF(x3_test_binary)
+TC_UNIT_TEST_DEFINE(x3_test_binary)
 {
 	using spirit_test::test_attr;
 	using spirit_test::test;
@@ -93,7 +93,7 @@ UNITTESTDEF(x3_test_binary)
 		_ASSERT(test_attr("\x01\x02\x03\x04", dword, ui) && ui == 0x04030201);
 #ifdef BOOST_HAS_LONG_LONG
 		_ASSERT(test_attr("\x01\x02\x03\x04\x05\x06\x07\x08", qword, ul) &&
-			ul == 0x0807060504030201LL);
+			ul == 0x0807060504030201);
 #endif
 		_ASSERT(binary_test_attr("\x00\x00\x80\x3f", 4, bin_float, f) &&
 			f == 1.0f);
@@ -105,7 +105,7 @@ UNITTESTDEF(x3_test_binary)
 		_ASSERT(test_attr("\x01\x02\x03\x04", dword, ui) && ui == 0x01020304);
 #ifdef BOOST_HAS_LONG_LONG
 		_ASSERT(test_attr("\x01\x02\x03\x04\x05\x06\x07\x08", qword, ul) &&
-			ul == 0x0102030405060708LL);
+			ul == 0x0102030405060708);
 #endif
 		_ASSERT(binary_test_attr("\x3f\x80\x00\x00", 4, bin_float, f) &&
 			f == 1.0f);
@@ -121,7 +121,7 @@ UNITTESTDEF(x3_test_binary)
 		_ASSERT(test("\x01\x02\x03\x04", dword(0x04030201)));
 #ifdef BOOST_HAS_LONG_LONG
 		_ASSERT(test("\x01\x02\x03\x04\x05\x06\x07\x08",
-			qword(0x0807060504030201LL)));
+			qword(0x0807060504030201)));
 #endif
 		_ASSERT(binary_test("\x00\x00\x80\x3f", 4, bin_float(1.0f)));
 		_ASSERT(binary_test("\x00\x00\x00\x00\x00\x00\xf0\x3f", 8,
@@ -132,7 +132,7 @@ UNITTESTDEF(x3_test_binary)
 		_ASSERT(test("\x01\x02\x03\x04", dword(0x01020304)));
 #ifdef BOOST_HAS_LONG_LONG
 		_ASSERT(test("\x01\x02\x03\x04\x05\x06\x07\x08",
-			qword(0x0102030405060708LL)));
+			qword(0x0102030405060708)));
 #endif
 		_ASSERT(binary_test("\x3f\x80\x00\x00", 4, bin_float(1.0f)));
 		_ASSERT(binary_test("\x3f\xf0\x00\x00\x00\x00\x00\x00", 8,
@@ -145,7 +145,7 @@ UNITTESTDEF(x3_test_binary)
 		_ASSERT(test_attr("\x01\x02\x03\x04", big_dword, ui) && ui == 0x01020304);
 #ifdef BOOST_HAS_LONG_LONG
 		_ASSERT(test_attr("\x01\x02\x03\x04\x05\x06\x07\x08", big_qword, ul)
-			&& ul == 0x0102030405060708LL);
+			&& ul == 0x0102030405060708);
 #endif
 		_ASSERT(binary_test_attr("\x3f\x80\x00\x00", 4, big_bin_float, f) &&
 			f == 1.0f);
@@ -158,7 +158,7 @@ UNITTESTDEF(x3_test_binary)
 		_ASSERT(test("\x01\x02\x03\x04", big_dword(0x01020304)));
 #ifdef BOOST_HAS_LONG_LONG
 		_ASSERT(test("\x01\x02\x03\x04\x05\x06\x07\x08",
-			big_qword(0x0102030405060708LL)));
+			big_qword(0x0102030405060708)));
 #endif
 		_ASSERT(binary_test("\x3f\x80\x00\x00", 4, big_bin_float(1.0f)));
 		_ASSERT(binary_test("\x3f\xf0\x00\x00\x00\x00\x00\x00", 8,
@@ -170,7 +170,7 @@ UNITTESTDEF(x3_test_binary)
 		_ASSERT(test_attr("\x01\x02\x03\x04", little_dword, ui) && ui == 0x04030201);
 #ifdef BOOST_HAS_LONG_LONG
 		_ASSERT(test_attr("\x01\x02\x03\x04\x05\x06\x07\x08", little_qword, ul)
-			&& ul == 0x0807060504030201LL);
+			&& ul == 0x0807060504030201);
 #endif
 		_ASSERT(binary_test_attr("\x00\x00\x80\x3f", 4,
 			little_bin_float, f) && f == 1.0f);
@@ -183,7 +183,7 @@ UNITTESTDEF(x3_test_binary)
 		_ASSERT(test("\x01\x02\x03\x04", little_dword(0x04030201)));
 #ifdef BOOST_HAS_LONG_LONG
 		_ASSERT(test("\x01\x02\x03\x04\x05\x06\x07\x08",
-			little_qword(0x0807060504030201LL)));
+			little_qword(0x0807060504030201)));
 #endif
 		_ASSERT(binary_test("\x00\x00\x80\x3f", 4, little_bin_float(1.0f)));
 		_ASSERT(binary_test("\x00\x00\x00\x00\x00\x00\xf0\x3f", 8,

@@ -40,8 +40,8 @@ struct custom_int
 	custom_int operator+() { return +value_; }
 	custom_int operator-() { return -value_; }
 
-	bool operator< (custom_int x) const { return value_ <  x.value_; }
-	bool operator> (custom_int x) const { return value_ >  x.value_; }
+	bool operator<(custom_int x) const { return value_ <  x.value_; }
+	bool operator>(custom_int x) const { return value_ >  x.value_; }
 	bool operator<=(custom_int x) const { return value_ <= x.value_; }
 	bool operator>=(custom_int x) const { return value_ >= x.value_; }
 	bool operator==(custom_int x) const { return value_ == x.value_; }
@@ -144,7 +144,7 @@ void run_tests(char const* begin, char const* end, int i)
 	test_unparsed_digits_are_not_consumed<T, Base>(begin, end, i);
 }
 
-UNITTESTDEF(x3_test_extract_int)
+TC_UNIT_TEST_DEFINE(x3_test_extract_int)
 {
 	for (int i = -30; i <= 30; ++i) {
 		char s[4];

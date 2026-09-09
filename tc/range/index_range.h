@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -13,20 +12,11 @@
 #include "../base/as_lvalue.h"
 #include "../base/reference_or_value.h"
 #include "../base/static_polymorphism.h"
+#include "../base/has_xxx.h"
 #include "../algorithm/break_or_continue.h"
-#include "../algorithm/size.h"
-#include "meta.h"
-
-
-MODIFY_WARNINGS_BEGIN(((disable)(4018)))
-#include <boost/range/difference_type.hpp>
-#include <boost/range/category.hpp>
-MODIFY_WARNINGS_END
-
-#include <boost/range/iterator_range.hpp>
+#include "../container/container_traits.h"
 
 #include <boost/mpl/has_xxx.hpp>
-
 #include <type_traits>
 
 namespace tc {
@@ -54,14 +44,15 @@ namespace tc {
 	}
 	using no_adl::index_t;
 
-	template<typename Rng>
-		requires (!tc::has_index<Rng>) && tc::borrowed_range<Rng>
-	constexpr auto begin_index(Rng&& rng) return_decltype_MAYTHROW(
+	template<typename Rng> requires
+		(!tc::has_index<Rng>) &&
+		tc::borrowed_range<Rng>
+	TC_DEBUGINLINE constexpr decltype(auto) begin_index(Rng&& rng) return_requires_MAYTHROW(
 		tc::begin(rng)
 	)
 
 	template<tc::has_index Rng>
-	constexpr auto begin_index(Rng&& rng) return_decltype_MAYTHROW(
+	TC_DEBUGINLINE constexpr decltype(auto) begin_index(Rng&& rng) return_requires_MAYTHROW(
 		rng.begin_index()
 	)
 
@@ -69,53 +60,98 @@ namespace tc {
 	concept index_range
 		= tc::range_with_iterators<Rng> || (tc::has_index<Rng> && requires(Rng&& rng) { tc::begin_index(tc_move_if_owned(rng)); });
 
-	template<tc::common_range Rng>
-		requires (!tc::has_index<Rng>) && tc::borrowed_range<Rng>
-	constexpr auto end_index(Rng&& rng) return_decltype_MAYTHROW(
+	template<typename Rng> requires
+		(!tc::has_index<Rng>) &&
+		tc::common_range<Rng> && // must appear after (!tc::has_index<Rng>)
+		tc::borrowed_range<Rng>
+	TC_DEBUGINLINE constexpr decltype(auto) end_index(Rng&& rng) return_requires_MAYTHROW(
 		tc::end(rng)
 	)
 
 	template<tc::has_index Rng>
-	constexpr auto end_index(Rng&& rng) return_decltype_MAYTHROW(
+	TC_DEBUGINLINE constexpr decltype(auto) end_index(Rng&& rng) return_requires_MAYTHROW(
 		rng.end_index()
 	)
 
 	template<typename Rng, typename It>
 		requires (!tc::has_index<Rng>)
-	constexpr bool at_end_index(Rng const& rng, It const& it) return_MAYTHROW(
-		it == tc::end(rng)
+	TC_DEBUGINLINE constexpr bool at_end_index(Rng const& rng, It const& it) return_MAYTHROW(
+		tc::end(rng) == it
 	)
 
 	template<tc::has_index Rng, typename Index>
-	constexpr bool at_end_index(Rng const& rng, Index const& idx) return_MAYTHROW(
+	TC_DEBUGINLINE constexpr bool at_end_index(Rng const& rng, Index const& idx) return_MAYTHROW(
 		rng.at_end_index(idx)
 	)
 
-	template<typename Rng, typename It>
-		requires (!tc::has_index<Rng>)
-	constexpr auto dereference_index(Rng&& /*rng*/, It&& it) noexcept(noexcept(*tc_move_if_owned(it)))
-		-> typename std::conditional_t<
-			tc::safely_convertible_to<decltype(*std::declval<It>()), std::iter_reference_t<tc::iterator_t<Rng>>>,
-			std::type_identity<std::iter_reference_t<tc::iterator_t<Rng>>>,
-			tc::decay<std::iter_reference_t<tc::iterator_t<Rng>>>
-		>::type
-	{
-		return *tc_move_if_owned(it);
+	namespace use_iter_move_on_xvalue_dereference_index_default {
+		template<typename Cont> requires (
+			tc::appendable_sequence_container<Cont> ||
+			tc::instance_ta<Cont, std::array> ||
+			std::is_array<Cont>::value ||
+			tc::extractable_range<Cont>
+		)
+		consteval auto use_iter_move_on_xvalue_dereference_index_impl(Cont const&&) { return tc::constant<true>(); }
+	}
+	TC_DEFINE_TMPL_FUNC_WITH_CUSTOMIZATIONS(use_iter_move_on_non_borrowed_xvalue_dereference_index, use_iter_move_on_xvalue_dereference_index)
+
+	template<typename Rng>
+	bool constexpr use_iter_move_on_xvalue_dereference_index = decltype(tc::use_iter_move_on_non_borrowed_xvalue_dereference_index(std::declval<Rng>()))::value;
+
+	template<tc::borrowed_range Rng>
+	bool constexpr use_iter_move_on_xvalue_dereference_index<Rng> = false;
+
+	namespace dereference_index_detail {
+		template<typename Rng, typename It>
+		TC_DEBUGINLINE constexpr decltype(*std::declval<It>()) dereference(It&& it) noexcept(
+			tc::nothrow_dereferenceable<It> &&
+			tc::nothrow_constructible_from<decltype(*std::declval<It>()), decltype(*tc_move_if_owned(it))>
+		) {
+			static_assert(!tc::has_index<Rng>);
+			return *tc_move_if_owned(it);
+		}
+
+		template<typename Rng> requires tc::use_iter_move_on_xvalue_dereference_index<Rng>
+		TC_DEBUGINLINE constexpr decltype(auto) dereference(auto&& it) code_return_MAYTHROW(
+			static_assert(!tc::has_index<Rng>);,
+			std::ranges::iter_move(tc_move_if_owned(it))
+		)
+
+		template<typename Rng>
+		using reference_t = decltype(tc::dereference_index_detail::dereference<Rng>(std::declval<tc::iterator_t<Rng>&>()));
 	}
 
+	template<typename Rng, typename It, std::enable_if_t<!tc::has_index<Rng>, int> = 0>
+	TC_DEBUGINLINE constexpr auto dereference_index(Rng&& rng, It&& it) return_specifier_MAYTHROW(
+		TC_FWD(
+			-> boost::mp11::mp_eval_if_c<
+				tc::safely_convertible_to<
+					decltype(tc::dereference_index_detail::dereference<Rng>(std::declval<It>())),
+					tc::dereference_index_detail::reference_t<Rng>
+				>,
+				tc::dereference_index_detail::reference_t<Rng>,
+				tc::decay_t, tc::dereference_index_detail::reference_t<Rng>
+			>
+		),
+		tc::dereference_index_detail::dereference<Rng>(tc_move_if_owned(it))
+	)
+
 	template<tc::has_index Rng, typename Index>
-	constexpr auto dereference_index(Rng&& rng, Index&& idx) return_decltype_allow_xvalue_MAYTHROW(
+	TC_DEBUGINLINE constexpr auto dereference_index(Rng&& rng, Index&& idx) return_decltype_allow_xvalue_MAYTHROW(
 		tc_move_if_owned(rng).dereference_index(tc_move_if_owned(idx))
 	)
 
+	template<typename Rng>
+	using range_element_reference_t = decltype(tc::dereference_index(std::declval<Rng>(), std::declval<tc::index_t<std::remove_reference_t<Rng>>>()));
+
 	template<typename Rng, typename It>
 		requires (!tc::has_index<Rng>)
-	constexpr void increment_index(Rng const&, It& it) noexcept(noexcept(++it)) {
+	TC_DEBUGINLINE constexpr void increment_index(Rng const&, It& it) noexcept(tc::nothrow_incrementable<It&>) {
 		++it;
 	}
 
 	template<tc::has_index Rng, typename Index>
-	constexpr void increment_index(Rng const& rng, Index& idx) return_MAYTHROW(
+	TC_DEBUGINLINE constexpr void increment_index(Rng const& rng, Index& idx) return_MAYTHROW(
 		rng.increment_index(idx)
 	)
 
@@ -126,30 +162,16 @@ namespace tc {
 	TC_HAS_MEM_FN_XXX_CONCEPT_DEF(element_base_index, const&, std::declval<typename T::tc_index &>())
 
 	namespace no_adl {
-		// By standard, the lifetime of a reference may be limited to the lifetime of the iterator ("stashing iterators").
-		// Stashing is forbidden for C++17 iterators that fulfill the ForwardIterator/BidirectionalIterator concept.
-		// This essentially follows from the multipass guarantee: a==b <--> *a points to the same object as *b.
-		// The C++17 STL still comes with some stashing iterators (LegacyForwardIterator/LegacyBidirectionalIterator concept).
-		// A notable example is std::filesystem::path::iterator. Unfortunately, neither std:: nor boost::iterator_traits allows
-		// us to tell apart legacy from non-stashing iterators.
-		// tc::counting_iterator are stashing, as well as the iterators of all ranges adapted from a counting range.
-		template <typename Element>
-		struct is_stashing_element : tc::constant<false> {};
-
-		template <typename Element> requires Element::c_bHasStashingElement
-		struct is_stashing_element<Element> : tc::constant<Element::c_bHasStashingElement> {};
-
 		template<typename Rng>
 		struct has_stashing_index : is_stashing_element<index_t<Rng>> {
 			static_assert( !std::is_reference<Rng>::value );
 		};
 
 		template<tc::has_index Rng>
-		struct has_stashing_index<Rng> : tc::constant<Rng::c_bHasStashingIndex>  {
+		struct has_stashing_index<Rng> : tc::constant<Rng::c_bHasStashingIndex()>  {
 			static_assert( !std::is_reference<Rng>::value );
 		};
 	}
-	using no_adl::is_stashing_element;
 	using no_adl::has_stashing_index;
 
 	/////////////////////////////////////////////
@@ -160,7 +182,7 @@ namespace tc {
 	// * `std::vector` (but not `std::string` due to SSO)
 	// * ...
 	template <typename Rng>
-	constexpr auto enable_stable_index_on_move = false;
+	auto constexpr enable_stable_index_on_move = false;
 
 	template <typename Rng>
 	concept stable_index_on_move
@@ -176,12 +198,12 @@ namespace tc {
 
 	template<typename Rng, typename It>
 		requires (!tc::has_index<Rng>)
-	constexpr auto decrement_index(Rng const&, It& it) return_decltype_MAYTHROW(
-		void(--it)
+	TC_DEBUGINLINE constexpr auto decrement_index(Rng const&, It& it) return_decltype_MAYTHROW(
+		tc::discard(--it)
 	)
 
 	template<tc::has_index Rng, typename Index>
-	constexpr auto decrement_index(Rng const& rng, Index& idx) return_decltype_MAYTHROW(
+	TC_DEBUGINLINE constexpr auto decrement_index(Rng const& rng, Index& idx) return_decltype_MAYTHROW(
 		rng.decrement_index(idx)
 	)
 
@@ -193,51 +215,56 @@ namespace tc {
 
 	template<typename Rng, typename ItLhs, typename ItRhs>
 		requires (!tc::has_index<Rng>)
-	constexpr auto distance_to_index(Rng const&, ItLhs const& itLhs, ItRhs const& itRhs) return_decltype_MAYTHROW(
+	TC_DEBUGINLINE constexpr auto distance_to_index(Rng const&, ItLhs const& itLhs, ItRhs const& itRhs) return_decltype_MAYTHROW(
 		itRhs - itLhs
 	)
 
 	template<tc::has_index Rng, typename IndexLhs, typename IndexRhs>
-	constexpr auto distance_to_index(Rng const& rng, IndexLhs const& idxLhs, IndexRhs const& idxRhs) return_decltype_MAYTHROW(
+	TC_DEBUGINLINE constexpr auto distance_to_index(Rng const& rng, IndexLhs const& idxLhs, IndexRhs const& idxRhs) return_decltype_MAYTHROW(
 		rng.distance_to_index(idxLhs,idxRhs)
 	)
 
 	TC_HAS_MEM_FN_XXX_CONCEPT_DEF(distance_to_index, const&, std::declval<typename T::tc_index const&>(), std::declval<typename T::tc_index const&>())
 	TC_HAS_EXPR(distance_to_index, (Rng), tc::distance_to_index(std::declval<Rng const&>(), std::declval<index_t<Rng> const&>(), std::declval<index_t<Rng> const&>()));
 
+	// It avoids extra SFINAE constraints if `tc::distance_to_index_t` exists even if `tc::distance_to_index` does not.
+	// This is similar to how `std::iter_difference_t` exists for all iterators.
+	namespace distance_to_index_detail {
+		template<typename Rng, typename IndexLhs, typename IndexRhs>
+		using distance_to_index_t = decltype(tc::distance_to_index(std::declval<Rng const&>(), std::declval<IndexLhs const&>(), std::declval<IndexRhs const&>()));
+	}
+	template<typename Rng, typename IndexLhs = tc::index_t<Rng>, typename IndexRhs = IndexLhs>
+	using distance_to_index_t = boost::mp11::mp_eval_or<std::ptrdiff_t, distance_to_index_detail::distance_to_index_t, Rng, IndexLhs, IndexRhs>;
+
 	/////////////////////////////////////////////
 	// random access index ranges
 
 	template<typename Rng, typename It, typename Difference>
-		requires (!tc::has_index<Rng>)
-	constexpr void advance_index(Rng const&, It& it, Difference&& d) MAYTHROW {
-		it += tc_move_if_owned(d);
-	}
+		requires (!tc::has_index<Rng>) && requires(It& it, tc::distance_to_index_t<Rng, It> n) { it += n; }
+	TC_DEBUGINLINE constexpr void advance_index(Rng const&, It& it, Difference&& d) return_void_MAYTHROW(
+		it += tc::make<tc::distance_to_index_t<Rng, It>>(tc_move_if_owned(d))
+	)
 
 	template<tc::has_index Rng, typename Index, typename Difference>
-	constexpr auto advance_index(Rng const& rng, Index& idx, Difference&& d) return_decltype_MAYTHROW(
-		rng.advance_index(idx, tc_move_if_owned(d))
+	TC_DEBUGINLINE constexpr auto advance_index(Rng const& rng, Index& idx, Difference&& d) return_decltype_MAYTHROW(
+		rng.advance_index(idx, tc::make<tc::distance_to_index_t<Rng, Index>>(tc_move_if_owned(d)))
 	)
 
 	TC_HAS_MEM_FN_XXX_CONCEPT_DEF(advance_index, const&, std::declval<typename T::tc_index &>(), std::declval<T const&>().distance_to_index(std::declval<typename T::tc_index const&>(), std::declval<typename T::tc_index const&>()))
-	TC_HAS_EXPR(advance_index, (Rng), tc::advance_index(std::declval<Rng const&>(), std::declval<index_t<Rng> &>(), tc::distance_to_index(std::declval<Rng const&>(), std::declval<index_t<Rng> const&>(), std::declval<index_t<Rng> const&>())));
+	TC_HAS_EXPR(advance_index, (Rng), tc::advance_index(std::declval<Rng const&>(), std::declval<index_t<Rng> &>(), std::declval<tc::distance_to_index_t<Rng>>()));
 
 
 	/////////////////////////////////////////////
 	// contiguous index ranges
 
 	template<typename Rng, typename It>
-#ifdef _LIBCPP_VERSION
-		requires (!tc::has_index<Rng>) && tc::contiguous_range_detail::contiguous_iterator<std::decay_t<It>>
-#else
 		requires (!tc::has_index<Rng>) && std::contiguous_iterator<std::decay_t<It>>
-#endif
-	constexpr auto index_to_address(Rng&&, It&& it) noexcept {
+	TC_DEBUGINLINE constexpr auto index_to_address(Rng&&, It&& it) noexcept {
 		return std::to_address(tc_move_if_owned(it));
 	}
 
 	template<tc::has_index Rng, typename Index>
-	constexpr auto index_to_address(Rng&& rng, Index&& idx) return_decltype_noexcept(
+	TC_DEBUGINLINE constexpr auto index_to_address(Rng&& rng, Index&& idx) return_decltype_noexcept(
 		tc_move_if_owned(rng).index_to_address(tc_move_if_owned(idx))
 	)
 
@@ -247,25 +274,22 @@ namespace tc {
 	/////////////////////////////////////////////
 	// index ranges with middle point
 	namespace iterator {
-		#ifdef __clang__
-			#pragma clang diagnostic push
-			#pragma clang diagnostic ignored "-Wundefined-inline"
-			#pragma clang diagnostic ignored "-Wundefined-internal"
-		#endif
+		tc_disable_warnings_begin(
+			((CLANG)(-Wundefined-inline)) // the warning cannot be silenced by gcc
+			((CLANG)(-Wundefined-internal))
+		)
 		template<typename It> constexpr It middle_point(It const&, It const&) noexcept;
-		#ifdef __clang__
-			#pragma clang diagnostic pop
-		#endif
+		tc_disable_warnings_end
 	}
 
 	template<typename Rng, std::forward_iterator ItLhs, std::forward_iterator ItRhs>
 		requires (!tc::has_index<Rng>)
-	constexpr void middle_point(Rng const&, ItLhs& itLhs, ItRhs const& itRhs) MAYTHROW {
-		itLhs = tc::iterator::middle_point(tc::as_const(itLhs), itRhs);
-	}
+	TC_DEBUGINLINE constexpr void middle_point(Rng const&, ItLhs& itLhs, ItRhs const& itRhs) return_void_MAYTHROW(
+		itLhs = tc::iterator::middle_point(tc::as_const(itLhs), itRhs)
+	)
 
 	template<tc::has_index Rng, typename IndexLhs, typename IndexRhs >
-	constexpr auto middle_point(Rng const& rng, IndexLhs& idxLhs, IndexRhs const& idxRhs) return_decltype_MAYTHROW(
+	TC_DEBUGINLINE constexpr auto middle_point(Rng const& rng, IndexLhs& idxLhs, IndexRhs const& idxRhs) return_decltype_MAYTHROW(
 		rng.middle_point(idxLhs,idxRhs)
 	)
 
@@ -275,12 +299,12 @@ namespace tc {
 	/////////////////////////////////////////////
 	// make_iterator
 	template<typename Rng, typename It > requires (!tc::has_index< std::remove_reference_t<Rng> >)
-	constexpr decltype(auto) make_iterator(Rng&&, It&& it) noexcept {
+	TC_DEBUGINLINE constexpr decltype(auto) make_iterator(Rng&&, It&& it) noexcept {
 		return tc_move_if_owned(it);
 	}
 
 	template<typename Rng, typename Index > requires tc::has_index< std::remove_reference_t<Rng> >
-	constexpr decltype(auto) make_iterator(Rng&& rng, Index&& idx) noexcept {
+	TC_DEBUGINLINE constexpr decltype(auto) make_iterator(Rng&& rng, Index&& idx) noexcept {
 		return tc_move_if_owned(rng).make_iterator(tc_move_if_owned(idx));
 	}
 }

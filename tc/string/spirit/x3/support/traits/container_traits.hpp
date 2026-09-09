@@ -21,6 +21,8 @@
 #include <iterator>
 #include <algorithm>
 
+#include "../../../../../range/meta.h"
+
 namespace boost { namespace spirit { namespace x3 { namespace traits
 {
 	///////////////////////////////////////////////////////////////////////////
@@ -34,7 +36,7 @@ namespace boost { namespace spirit { namespace x3 { namespace traits
 
 		template <typename T>
 		struct is_container_impl<T, void_t<
-			typename T::value_type, typename boost::range_iterator<T>::type,
+			typename T::value_type, tc::iterator_t<T>,
 			typename T::size_type, typename T::reference> > : mpl::true_ {};
 
 		template <typename T, typename Enabler = void>
@@ -96,7 +98,7 @@ namespace boost { namespace spirit { namespace x3 { namespace traits
 	///////////////////////////////////////////////////////////////////////////
 	template <typename Container, typename Enable = void>
 	struct container_iterator
-		: mpl::identity<typename boost::range_iterator<Container>::type> {};
+		: mpl::identity<tc::iterator_t<Container>> {};
 
 	template <>
 	struct container_iterator<unused_type>
@@ -257,7 +259,7 @@ namespace boost { namespace spirit { namespace x3 { namespace traits
 	template <typename Iterator, typename Enable = void>
 	struct deref_iterator
 	{
-		typedef typename std::iterator_traits<Iterator>::reference type;
+		typedef std::iter_reference_t<Iterator> type;
 		static type call(Iterator& it)
 		{
 			return *it;

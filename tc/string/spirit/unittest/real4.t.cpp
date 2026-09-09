@@ -12,7 +12,7 @@
 
 #include <boost/math/concepts/real_concept.hpp>
 
-UNITTESTDEF(x3_test_real4)
+TC_UNIT_TEST_DEFINE(x3_test_real4)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;

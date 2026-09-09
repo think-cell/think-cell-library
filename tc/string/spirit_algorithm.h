@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -23,50 +22,16 @@ namespace tc {
 		return RangeReturn::pack_no_border(tc_move_if_owned(rng));
 	}
 
-	// 1 or more elements from rngWhat are required to match each element from rngWhere
-	template<typename RangeReturn, typename RngWhere, typename RngWhat, typename Pred>
-	[[nodiscard]] decltype(auto) search_first_impl(RngWhere&& rngWhere, RngWhat const& rngWhat, Pred predConsume) noexcept {
-		auto const itWhereEnd = tc::end(rngWhere);
-		auto const itWhatBegin = tc::begin(rngWhat);
-		auto const itWhatEnd = tc::end(rngWhat);
-		for (auto itWhere = tc::begin(rngWhere);; ++itWhere) {
-			auto itWhere2 = itWhere;
-			auto itWhat = itWhatBegin;
-			for (;;) {
-				if (itWhatEnd == itWhat) {
-					return RangeReturn::pack_view(tc_move_if_owned(rngWhere), tc_move(itWhere), tc_move(itWhere2));
-				}
-				if (itWhereEnd == itWhere2) {
-					return RangeReturn::pack_no_element(tc_move_if_owned(rngWhere));
-				}
-				if (!predConsume(tc::as_const(*itWhere2), itWhat, itWhatEnd)) break;
-				++itWhere2;
-			}
-		}
-	}
-
-	template<typename RangeReturn, typename RngWhere, typename RngWhat, typename Pred> requires (!tc::derived_from<RngWhat, x3::parser_base>)
-	[[nodiscard]] decltype(auto) search_first(RngWhere&& rngWhere, RngWhat const& rngWhat, Pred pred) noexcept {
-		return search_first_impl<RangeReturn>(tc_move_if_owned(rngWhere), rngWhat, [&](auto const& valWhere, auto& itWhat, auto const& /*itWhatEnd*/) noexcept {
-			return pred(valWhere, tc::as_const(*itWhat)) && (++itWhat, true);
-		});
-	}
-
-	template<typename RangeReturn, typename RngWhere, typename RngWhat>
-	[[nodiscard]] decltype(auto) search_first(RngWhere&& rngWhere, RngWhat const& rngWhat) noexcept {
-		return tc::search_first<RangeReturn>(tc_move_if_owned(rngWhere), rngWhat, tc::fn_equal_to_or_parse_match());
-	}
-
 	template<typename RangeReturn, typename Rng, tc::derived_from<x3::parser_base> Expr>
 	decltype(auto) search_first(Rng&& rng, Expr const& expr) noexcept {
-		auto const itEnd = tc::end(rng);
-		for (auto it = tc::begin(rng); it != itEnd; ++it) {
+		auto it = tc::begin(rng);
+		for (auto const itEnd = tc::end(rng); it != itEnd; ++it) {
 			auto itEndParse = it;
 			if (tc::parse_iterator(itEndParse, itEnd, expr)) {
 				return RangeReturn::pack_view(tc_move_if_owned(rng), tc_move(it), tc_move(itEndParse));
 			}
 		}
-		return RangeReturn::pack_no_element(tc_move_if_owned(rng));
+		return RangeReturn::pack_no_element(tc_move_if_owned(rng), tc_move(it));
 	}
 
 	template<typename RangeReturn, typename RngWhere, typename What>

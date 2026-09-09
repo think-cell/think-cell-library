@@ -9,6 +9,7 @@
 #include <boost/fusion/include/adapt_struct.hpp>
 #include <boost/fusion/include/std_pair.hpp>
 #include <boost/variant.hpp>
+#include <boost/core/noncopyable.hpp>
 #include <string>
 #include <vector>
 #include <cstring>
@@ -104,7 +105,7 @@ BOOST_SPIRIT_INSTANTIATE(decltype(grammar), char const*, TC_FWD(
 }
 
 
-UNITTESTDEF(x3_test_rule3)
+TC_UNIT_TEST_DEFINE(x3_test_rule3)
 {
 	using spirit_test::test_attr;
 	using spirit_test::test;
@@ -149,7 +150,7 @@ UNITTESTDEF(x3_test_rule3)
 	{
 		auto r = rule<class r_id, int>{} = eps[([] (auto& ctx) {
 			using boost::spirit::x3::_val;
-			static_assert(std::is_same<std::decay_t<decltype(_val(ctx))>, unused_type>::value,
+			static_assert(std::same_as<std::decay_t<decltype(_val(ctx))>, unused_type>,
 				"Attribute must not be synthesized");
 		})];
 		_ASSERT(test("", r));

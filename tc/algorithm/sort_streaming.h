@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -12,48 +11,44 @@
 #include "element.h"
 #include "../range/reverse_adaptor.h"
 
-#include <boost/range/algorithm/heap_algorithm.hpp>
-
 namespace tc {
 	template<typename Cont, typename T, typename Less = tc::fn_less>
-	void replace_heap(Cont& cont, T&& t, Less less = Less()) noexcept {
+	constexpr void replace_heap(Cont& cont, T&& t, Less less = Less()) noexcept {
 		// Replace largest item in max-heap with t.
 		// Equivalent to
 		// std::ranges::pop_heap(cont, less);
 		// tc::back(cont) = tc_move_if_owned(t);
 		// std::ranges::push_heap(cont, less);
 		auto const n = tc::size_raw(cont);
-		auto const IndexAndIterator = [&](decltype(n) i) noexcept {
-			return tc::make_tuple(i, tc::at<tc::return_element>(cont, i));
-		};
-		auto nitHole = IndexAndIterator(0);
+		std::remove_const_t<decltype(n)> nHole = 0;
 		auto const nWithRightChildEnd = (n - 1) / 2;
 		for( ;; ) {
-			auto const nHole = tc::get<0>(nitHole);
-			decltype(nitHole) nitGreaterChild;
+			decltype(nHole) nGreaterChild;
 			if( nHole < nWithRightChildEnd ) { // hole has right child
-				nitGreaterChild = tc::best(
-					tc::projected(tc::reverse_binary_rel(less), tc_fn(*tc::get<1>)),
-					IndexAndIterator(nHole * 2 + 1),
-					IndexAndIterator(nHole * 2 + 2)
+				nGreaterChild = tc::best(
+					tc::projected(tc::converse_relation(less), [&](auto const n) noexcept -> decltype(auto) {
+						return tc_at_nodebug(cont, n);
+					}),
+					nHole * 2 + 1,
+					nHole * 2 + 2
 				);
 			} else if( nHole == nWithRightChildEnd && 0 == n % 2 ) { // hole has very last left child
-				nitGreaterChild = IndexAndIterator(nHole * 2 + 1);
+				nGreaterChild = nHole * 2 + 1;
 			} else { // hole has no children
 				break;
 			}
-			if( less(t, *tc::get<1>(nitGreaterChild)) ) {
-				*tc::get<1>(nitHole) = tc_move_always(*tc::get<1>(nitGreaterChild));
-				nitHole = nitGreaterChild;
+			if( less(t, tc_at_nodebug(cont, nGreaterChild)) ) {
+				tc_at_nodebug(cont, nHole) = tc_move_always(tc_at_nodebug(cont, nGreaterChild));
+				nHole = nGreaterChild;
 			} else {
 				break;
 			}
 		}
-		*tc::get<1>(nitHole) = tc_move_if_owned(t);
+		tc_at_nodebug(cont, nHole) = tc_move_if_owned(t);
 	}
 
 	template<typename Rng, typename Less = tc::fn_less, typename PredKeep = tc::constexpr_function<false>>
-	auto sort_streaming(Rng&& rng, Less&& less = Less(), PredKeep&& predKeep = PredKeep()) noexcept {
+	constexpr auto sort_streaming(Rng&& rng, Less&& less = Less(), PredKeep&& predKeep = PredKeep()) noexcept {
 		// Notes:
 		//  * not a stable sort algorithm 
 		//  * not an inplace sort algorithm
@@ -61,17 +56,22 @@ namespace tc {
 		return tc::generator_range_output<tc::range_value_t<Rng const&>&>([
 			rng = tc::make_reference_or_value(tc_move_if_owned(rng)),
 			// std heap algorithm using less create max heap, we need min heap. Hence, we use greater.
-			greater = tc::reverse_binary_rel(less),
+			greater = tc::converse_relation(tc_move_if_owned(less)),
 			predKeep = tc::decay_copy(tc_move_if_owned(predKeep))
-		](auto&& sink) MAYTHROW -> tc::common_type_t<decltype(tc::continue_if_not_break(sink, std::declval<tc::range_value_t<Rng const&>&>())), tc::constant<tc::continue_>> {
-			auto vec = tc::make_vector(*rng);
-			boost::range::make_heap(vec, greater);
+		](auto&& sink) noexcept(
+			noexcept(tc::make<tc::vector>(*tc::as_const(tc::as_lvalue(tc::make_reference_or_value(std::declval<Rng>()))))) &&
+			noexcept(tc::yield(sink, std::declval<tc::range_value_t<Rng const&>&>())) &&
+			tc::nothrow_constructible_from<tc::range_value_t<Rng const&>, tc::range_value_t<Rng const&>&&> &&
+			tc::nothrow_assignable_from<tc::range_value_t<Rng const&>&, tc::range_value_t<Rng const&>&&>
+		) -> tc::common_type_t<decltype(tc::yield(sink, std::declval<tc::range_value_t<Rng const&>&>())), tc::constant<tc::continue_>> {
+			auto vec = tc::make<tc::vector>(*rng);
+			std::ranges::make_heap(vec, greater);
 			while( auto const it = tc::front<tc::return_element_or_null>(vec) ) {
-				tc_return_if_break(tc::continue_if_not_break(sink, *it)) // MAYTHROW
+				tc_return_if_break(tc::yield(sink, *it)) // MAYTHROW
 				if( tc_invoke(predKeep, *it) ) {
 					tc::replace_heap(vec, tc::range_value_t<decltype(vec)>(tc_move_always(*it)), greater);
 				} else {
-					boost::range::pop_heap(vec, greater);
+					std::ranges::pop_heap(vec, greater);
 					tc::drop_last_inplace(vec);
 				}
 			}

@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -44,9 +43,9 @@ namespace tc {
 			constexpr reference_or_value(reference_or_value const&) = default;
 			constexpr reference_or_value(reference_or_value&&) = default;
 			
-			template< typename Rhs> requires tc::safely_constructible_from<T, Rhs&&>
-			constexpr reference_or_value( aggregate_tag_t, Rhs&& rhs ) noexcept
-				: value_holder_impl<T, bBestAccess>{tc_move_if_owned(rhs)}
+			template< typename... Rhs> requires tc::makeable_from<T, Rhs&&...>
+			TC_DEBUGINLINE constexpr reference_or_value( aggregate_tag_t, Rhs&&... rhs) noexcept
+				: value_holder_impl<T, bBestAccess>{tc::make<T>(tc_move_if_owned(rhs)...)}
 			{}
 
 			// reference_or_value<T> is trivially copy assignable if T is trivially copy assignable.
@@ -54,8 +53,8 @@ namespace tc {
 			// T may be a proxy with reference behavior (e.g. pair<X&,X&>): operator= must be non trivial and may not be equivalent to copy ctor.
 			// operator=() with tc::renew for pointer semantics.
 #ifdef __clang__ // workaround clang bug on trivially copyable: https://github.com/llvm/llvm-project/issues/63352
-			template<ENABLE_SFINAE>
-			constexpr reference_or_value& operator=(reference_or_value<SFINAE_TYPE(T), bBestAccess> const& other) & noexcept requires
+			template<TC_ENABLE_SFINAE>
+			constexpr reference_or_value& operator=(reference_or_value<TC_SFINAE_TYPE(T), bBestAccess> const& other) & noexcept requires
 #else
 			constexpr reference_or_value& operator=(reference_or_value const& other) & noexcept requires
 #endif
@@ -69,8 +68,8 @@ namespace tc {
 
 			constexpr reference_or_value& operator=(reference_or_value&& other) & requires std::is_trivially_move_assignable<T>::value = default;
 #ifdef __clang__ // workaround clang bug on trivially copyable: https://github.com/llvm/llvm-project/issues/63352
-			template<ENABLE_SFINAE>
-			constexpr reference_or_value& operator=(reference_or_value<SFINAE_TYPE(T), bBestAccess>&& other) & noexcept requires
+			template<TC_ENABLE_SFINAE>
+			constexpr reference_or_value& operator=(reference_or_value<TC_SFINAE_TYPE(T), bBestAccess>&& other) & noexcept requires
 #else
 			constexpr reference_or_value& operator=(reference_or_value&& other) & noexcept requires
 #endif
@@ -82,29 +81,30 @@ namespace tc {
 				return *this;
 			}
 			
-			constexpr T& best_access() const& noexcept requires bBestAccess {
+			TC_DEBUGINLINE constexpr T& best_access() const& noexcept requires bBestAccess {
 				// When declaring m_t non-mutable and using const_cast here be undefined behavior in code like:
 				//	reference_or_value<T> _const_ foo;
 				//	foo.best_access();
 				// ?
 				return this->m_t;
 			}
-			constexpr T* operator->() & noexcept {
+			TC_DEBUGINLINE constexpr T* operator->() & noexcept {
 				return std::addressof(this->m_t);
 			}
-			constexpr T const* operator->() const& noexcept {
+			TC_DEBUGINLINE constexpr T const* operator->() const& noexcept {
 				return std::addressof(this->m_t);
 			}
-			constexpr T& operator*() & noexcept {
+			void operator->() const&& noexcept = TC_DELETE_WITH_REASON("operator-> cannot propagate value category.");
+			TC_DEBUGINLINE constexpr T& operator*() & noexcept {
 				return this->m_t;
 			}
-			constexpr T const& operator*() const& noexcept {
+			TC_DEBUGINLINE constexpr T const& operator*() const& noexcept {
 				return this->m_t;
 			}
-			constexpr T&& operator*() && noexcept {
+			TC_DEBUGINLINE constexpr T&& operator*() && noexcept {
 				return tc_move_always(*this).m_t;
 			}
-			constexpr T const&& operator*() const&& noexcept {
+			TC_DEBUGINLINE constexpr T const&& operator*() const&& noexcept {
 				return tc_move_always_even_const(tc::as_const(*this)).m_t;
 			}
 		};
@@ -115,16 +115,16 @@ namespace tc {
 			T* m_pt;
 
 		public:
-			constexpr reference_or_value(aggregate_tag_t, T& t) noexcept
+			TC_DEBUGINLINE constexpr reference_or_value(aggregate_tag_t, T& t) noexcept
 			:	m_pt(std::addressof(t))
 			{}
-			constexpr T& best_access() const& noexcept requires bBestAccess {
+			TC_DEBUGINLINE constexpr T& best_access() const& noexcept requires bBestAccess {
 				return *m_pt;
 			}
-			constexpr T* operator->() const& noexcept {
+			TC_DEBUGINLINE constexpr T* operator->() const& noexcept {
 				return m_pt;
 			}
-			constexpr T& operator*() const& noexcept {
+			TC_DEBUGINLINE constexpr T& operator*() const& noexcept {
 				return *m_pt;
 			}
 		};
@@ -135,19 +135,19 @@ namespace tc {
 			T* m_pt;
 
 		public:
-			constexpr reference_or_value(aggregate_tag_t, T&& t) noexcept
+			TC_DEBUGINLINE constexpr reference_or_value(aggregate_tag_t, T&& t) noexcept
 				: m_pt(std::addressof(t))
 			{}
-			constexpr T&& best_access() const& noexcept requires bBestAccess {
+			TC_DEBUGINLINE constexpr T&& best_access() const& noexcept requires bBestAccess {
 				return tc_move_always(*m_pt);
 			}
-			constexpr T* operator->() const& noexcept { // no such thing as "pointer-to-rvalue"
+			TC_DEBUGINLINE constexpr T* operator->() const& noexcept { // no such thing as "pointer-to-rvalue"
 				return m_pt;
 			}
-			constexpr T& operator*() const& noexcept {
+			TC_DEBUGINLINE constexpr T& operator*() const& noexcept {
 				return *m_pt;
 			}
-			constexpr T&& operator*() const&& noexcept {
+			TC_DEBUGINLINE constexpr T&& operator*() const&& noexcept {
 				return tc_move_always(*m_pt);
 			}
 		};
@@ -157,17 +157,17 @@ namespace tc {
 			static_assert( tc::empty_type<T> );
 
 			constexpr empty_value() = default;
-			constexpr empty_value(aggregate_tag_t, T) noexcept {}
+			TC_DEBUGINLINE constexpr empty_value(aggregate_tag_t, T) noexcept {}
 
-			static constexpr T best_access() noexcept { return T(); }
-			constexpr auto operator->() const& noexcept {
+			TC_DEBUGINLINE static constexpr T best_access() noexcept { return T(); }
+			TC_DEBUGINLINE constexpr auto operator->() const& noexcept {
 				struct pointer final {
 					T m_t;
-					constexpr T* operator->() && noexcept { return std::addressof(m_t); }
+					TC_DEBUGINLINE constexpr T* operator->() && noexcept { return std::addressof(m_t); }
 				};
 				return pointer();
 			}
-			constexpr T operator*() const& noexcept { return T(); }
+			TC_DEBUGINLINE constexpr T operator*() const& noexcept { return T(); }
 		};
 	}
 	template<typename T, bool bBestAccess=false>
@@ -178,7 +178,7 @@ namespace tc {
 	>;
 	
 	template< bool bBestAccess=false, typename T >
-	[[nodiscard]] constexpr auto make_reference_or_value(T&& t) return_ctor_noexcept(
+	[[nodiscard]] TC_DEBUGINLINE constexpr auto make_reference_or_value(T&& t) return_ctor_noexcept(
 		TC_FWD(tc::reference_or_value<T, bBestAccess>),
 		(tc::aggregate_tag, tc_move_if_owned(t))
 	)

@@ -24,7 +24,7 @@ namespace boost { namespace spirit { namespace x3
 		  : predicate(predicate) {}
 
 		template <typename Iterator, typename Context, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, Attribute&) const
 		{
 			x3::skip_over(first, last, context);
@@ -44,7 +44,7 @@ namespace boost { namespace spirit { namespace x3
 		  : f(f) {}
 
 		template <typename Iterator, typename Context, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, Attribute& /* attr */) const
 		{
 			x3::skip_over(first, last, context);
@@ -61,7 +61,7 @@ namespace boost { namespace spirit { namespace x3
 
 		template <typename Iterator, typename Context
 		  , typename RuleContext, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, RuleContext&, Attribute&) const
 		{
 			x3::skip_over(first, last, context);
@@ -80,7 +80,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 	};
 
-	constexpr auto eps = eps_parser{};
+	inline constexpr auto eps = eps_parser{};
 }}}
 
 #endif

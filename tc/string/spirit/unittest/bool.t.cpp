@@ -7,7 +7,7 @@
 ==============================================================================*/
 #include "bool.hpp"
 
-UNITTESTDEF(x3_test_bool)
+TC_UNIT_TEST_DEFINE(x3_test_bool)
 {
 	using spirit_test::test_attr;
 	using spirit_test::test;

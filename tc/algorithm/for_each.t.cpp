@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -6,24 +5,24 @@
 // Distributed under the Boost Software License, Version 1.0.
 // See accompanying file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt
 
-#include "../base/assert_defs.h"
+#include "append.h"
+#include "filter_inplace.h"
 #include "../unittest.h"
 #include "../base/ref.h"
 #include "../range/adjacent_adaptor.h"
 #include "../range/ordered_pairs.h"
 #include "../container/insert.h"
-#include "for_each_xxx.h"
 
 #include <tuple>
 
 STATICASSERTEQUAL(tc_internal_continue_if_not_break(tc::break_), tc::break_);
 STATICASSERTEQUAL(tc_internal_continue_if_not_break(tc::continue_), tc::continue_);
-STATICASSERTSAME(decltype(tc_internal_continue_if_not_break(tc::break_)), tc::break_or_continue);
-STATICASSERTSAME(decltype(tc_internal_continue_if_not_break(tc::continue_)), tc::break_or_continue);
-STATICASSERTSAME(decltype(tc_internal_continue_if_not_break(tc::constant<tc::break_>())), tc::constant<tc::break_>);
-STATICASSERTSAME(decltype(tc_internal_continue_if_not_break(tc::constant<tc::continue_>())), tc::constant<tc::continue_>);
-STATICASSERTSAME(decltype(tc_internal_continue_if_not_break(23)), tc::constant<tc::continue_>);
-STATICASSERTSAME(decltype(tc_internal_continue_if_not_break(void())), tc::constant<tc::continue_>);
+static_assert(std::same_as<decltype(tc_internal_continue_if_not_break(tc::break_)), tc::break_or_continue>);
+static_assert(std::same_as<decltype(tc_internal_continue_if_not_break(tc::continue_)), tc::break_or_continue>);
+static_assert(std::same_as<decltype(tc_internal_continue_if_not_break(tc::constant<tc::break_>())), tc::constant<tc::break_>>);
+static_assert(std::same_as<decltype(tc_internal_continue_if_not_break(tc::constant<tc::continue_>())), tc::constant<tc::continue_>>);
+static_assert(std::same_as<decltype(tc_internal_continue_if_not_break(23)), tc::constant<tc::continue_>>);
+static_assert(std::same_as<decltype(tc_internal_continue_if_not_break(void())), tc::constant<tc::continue_>>);
 
 
 //---- for_each ---------------------------------------------------------------------------------------------------------------
@@ -59,9 +58,9 @@ namespace {
 			mock_reset();
 		}
 
-		void mock_reset(tc::vector<int> const& v = tc::vector<int>(), std::size_t const break_at = 0, bool expect_break = true) & noexcept {
+		void mock_reset(tc::vector<int> const& v = tc::empty_range(), std::size_t const break_at = 0, bool expect_break = true) & noexcept {
 			if(!m_copyed_or_moved_from && !(m_index == tc::min(m_expect.size(), (m_expect_break) ? m_break_at + 1 : m_expect.size()))) {
-				TEST_OUTPUT( << "unexpectedly terminated before index " << m_index
+				TC_TEST_OUTPUT( << "unexpectedly terminated before index " << m_index
 							 << " went to the expected index " << tc::min(m_expect.size(), m_break_at + 1) << '\n');
 				_ASSERTEQUAL(m_index, tc::min(m_expect.size(), m_break_at + 1));
 			}
@@ -74,15 +73,15 @@ namespace {
 
 		tc::break_or_continue operator()(int const val) const& noexcept {
 			if (m_copyed_or_moved_from) {
-				TEST_OUTPUT(<< "used copyed or moved consumer for real work!\n");
+				TC_TEST_OUTPUT(<< "used copyed or moved consumer for real work!\n");
 			}
 			if(!(m_index < m_expect.size())) {
-				TEST_OUTPUT( << "unexpectedly called for index " << m_index
+				TC_TEST_OUTPUT( << "unexpectedly called for index " << m_index
 							 << " when expect has size " << m_expect.size() << '\n');
 				_ASSERT(m_index < m_expect.size());
 			}
 			if (val != m_expect[m_index]) {
-				TEST_OUTPUT( << "unexpected value " << val << " at index " << m_index
+				TC_TEST_OUTPUT( << "unexpected value " << val << " at index " << m_index
 							 << ", should be " << m_expect[m_index] << '\n');
 				_ASSERTEQUAL(val, m_expect[m_index]);
 			}
@@ -103,11 +102,11 @@ namespace {
 	void foo(int const i) noexcept { g_mock(i); }
 
 //-----------------------------------------------------------------------------------------------------------------------------
-UNITTESTDEF( for_each ) {
+TC_UNIT_TEST_DEFINE( for_each ) {
 	using std::placeholders::_1;
 
-	TEST_init_hack(tc::vector, int, v, {1,2,3,4,5,6,7,8,9,10});
-	TEST_init_hack(tc::vector, int, exp, {1,2,3,4,5,6,7,8,9,10});
+	tc_auto_cref(v, tc::make<tc::vector>(tc::iota(1, 11)));
+	tc_auto_cref(exp, tc::make<tc::vector>(tc::iota(1, 11)));
 
 	auto gv = tc::make_generator_range(v);
 
@@ -183,7 +182,6 @@ UNITTESTDEF( for_each ) {
 
 	struct consumer_nobreak /*final*/ {
 		consumer_nobreak(tc::vector<int> const& v, std::size_t break_at = 0, bool expect_break = true) noexcept : m_mock(v, break_at, expect_break) {}
-		~consumer_nobreak() {}
 
 		void operator()(int const i) const& noexcept { m_mock(i); }
 
@@ -192,8 +190,8 @@ UNITTESTDEF( for_each ) {
 	};
 
 //-----------------------------------------------------------------------------------------------------------------------------
-UNITTESTDEF( break_behavior ) {
-	TEST_init_hack(tc::vector, int, exp, {1,2,3,4,5,6,7,8,9,10});
+TC_UNIT_TEST_DEFINE( break_behavior ) {
+	tc_auto_cref(exp, tc::make<tc::vector>(tc::iota(1, 11)));
 
 	// call on various implicit ranges
 	tc::for_each([](auto&& func) noexcept { return iterate().generator_break_consumer_break(tc_move_if_owned(func)); }, consumer_break(exp, 4));
@@ -205,19 +203,19 @@ UNITTESTDEF( break_behavior ) {
 //	tc::for_each([](auto&& func) noexcept { iterate().generator_nobreak_consumer_break_incorrect(tc_move_if_owned(func)); }, all_called_mock(exp, 8, false));
 }
 
-UNITTESTDEF(for_each_adjacent_tuple_deref) {
+TC_STATIC_UNIT_TEST_DEFINE(for_each_adjacent_tuple_deref) {
 	struct lr_overloads final{
 		std::array<int,3> m_n;
 
-		lr_overloads() noexcept {
+		constexpr lr_overloads() noexcept {
 			tc::at(m_n, 0) = 0;
 			tc::at(m_n, 1) = 0;
 			tc::at(m_n, 2) = 0;
 		}
 
-		void operator()(int const&, int const&, int const&) & noexcept { ++tc::at(m_n, 0);}
-		void operator()(int&&, int const&, int const&) & noexcept { ++tc::at(m_n, 1); }
-		void operator()(int&&, int&&, int&&) & noexcept { ++tc::at(m_n, 2); }
+		constexpr void operator()(int const&, int const&, int const&) & noexcept { ++tc::at(m_n, 0);}
+		constexpr void operator()(int&&, int const&, int const&) & noexcept { ++tc::at(m_n, 1); }
+		constexpr void operator()(int&&, int&&, int&&) & noexcept { ++tc::at(m_n, 2); }
 	};
 
 	tc::vector<int> vecn{0,0,0,0,0};
@@ -230,7 +228,7 @@ UNITTESTDEF(for_each_adjacent_tuple_deref) {
 		}
 	);
 
-	TEST_RANGE_EQUAL(
+	TC_TEST_RANGE_EQUAL(
 		vecn,
 		tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3,2,1))
 	);
@@ -243,11 +241,7 @@ UNITTESTDEF(for_each_adjacent_tuple_deref) {
 				[&](int const n) noexcept {++nTransforms; return n;}
 			)
 		),
-		[](int n0, int n1, int n2) noexcept {
-			++n0;
-			++n1;
-			++n2;
-		}
+		[](int,int,int) noexcept {}
 	);
 	_ASSERTEQUAL(nTransforms,5);
 
@@ -258,7 +252,7 @@ UNITTESTDEF(for_each_adjacent_tuple_deref) {
 			std::ref(overloads)
 		);
 
-		TEST_RANGE_EQUAL(overloads.m_n, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 3,0,0)));
+		TC_TEST_RANGE_EQUAL(overloads.m_n, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 3,0,0)));
 	}
 
 	{
@@ -270,11 +264,11 @@ UNITTESTDEF(for_each_adjacent_tuple_deref) {
 			std::ref(overloads)
 		);
 
-		TEST_RANGE_EQUAL(overloads.m_n, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 0,2,1)));
+		TC_TEST_RANGE_EQUAL(overloads.m_n, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 0,2,1)));
 	}
 }
 
-UNITTESTDEF(ordered_pairs) {
+TC_STATIC_UNIT_TEST_DEFINE(ordered_pairs) {
 	_ASSERT(tc::equal(
 		tc::ordered_pairs(tc::make_array(tc::aggregate_tag, 1,2,3,4)),
 		tc::make_array(tc::aggregate_tag,
@@ -289,15 +283,15 @@ UNITTESTDEF(ordered_pairs) {
 
 //-----------------------------------------------------------------------------------------------------------------------------
 
-STATICASSERTSAME(TC_FWD(tc::range_output_t<tc::tuple<int, double&, int, char&&>>), TC_FWD(boost::mp11::mp_list<int, double&, char>));
-STATICASSERTSAME(TC_FWD(tc::range_output_t<tc::tuple<int, double&, int, char&&>&>), TC_FWD(boost::mp11::mp_list<int&, double&, char&>));
-STATICASSERTSAME(TC_FWD(tc::range_output_t<std::pair<int, double&>>), TC_FWD(boost::mp11::mp_list<int, double&>));
-STATICASSERTSAME(TC_FWD(tc::range_output_t<std::pair<int, int>&>), TC_FWD(boost::mp11::mp_list<int&>));
-STATICASSERTSAME(TC_FWD(tc::range_output_t<std::pair<int, int&>&>), TC_FWD(boost::mp11::mp_list<int&>));
-STATICASSERTSAME(TC_FWD(tc::range_output_t<std::pair<int*, int*>>), TC_FWD(boost::mp11::mp_list<int&>)); // Beware! pair<It, It> has semantics of range [first, second[
+static_assert(std::same_as<tc::range_output_t<tc::tuple<int, double&, int, char&&>>, boost::mp11::mp_list<int, double&, char>>);
+static_assert(std::same_as<tc::range_output_t<tc::tuple<int, double&, int, char&&>&>, boost::mp11::mp_list<int&, double&, char&>>);
+static_assert(std::same_as<tc::range_output_t<std::pair<int, double&>>, boost::mp11::mp_list<int, double&>>);
+static_assert(std::same_as<tc::range_output_t<std::pair<int, int>&>, boost::mp11::mp_list<int&>>);
+static_assert(std::same_as<tc::range_output_t<std::pair<int, int&>&>, boost::mp11::mp_list<int&>>);
+static_assert(std::same_as<tc::range_output_t<std::pair<int*, int*>>, boost::mp11::mp_list<int*>>);
 
-UNITTESTDEF(for_each_tuple) {
-	auto const CheckTuple = [](auto&& tpl) noexcept {
+TC_STATIC_UNIT_TEST_DEFINE(for_each_tuple) {
+	static auto constexpr CheckTuple = [](auto&& tpl) noexcept {
 		int i = 0;
 		tc::for_each(tc_move_if_owned(tpl), [&](auto&& x) {
 			switch_no_default(i++) {
@@ -327,7 +321,7 @@ UNITTESTDEF(for_each_tuple) {
 }
 
 //-----------------------------------------------------------------------------------------------------------------------------
-UNITTESTDEF(for_each_mp_list) {
+TC_STATIC_UNIT_TEST_DEFINE(for_each_mp_list) {
 	auto i = 0;
 	tc::for_each(boost::mp11::mp_list<int, float, char>{}, [&]<typename T>(std::type_identity<T>) {
 		switch_no_default(i) {

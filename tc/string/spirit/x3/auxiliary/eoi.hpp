@@ -20,7 +20,7 @@ namespace boost { namespace spirit { namespace x3
 		static bool const has_attribute = false;
 
 		template <typename Iterator, typename Context, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, Attribute&) const
 		{
 			x3::skip_over(first, last, context);
@@ -35,7 +35,7 @@ namespace boost { namespace spirit { namespace x3
 		result_type operator()(eoi_parser const &) const { return "eoi"; }
 	};
 
-	constexpr auto eoi = eoi_parser{};
+	inline constexpr auto eoi = eoi_parser{};
 }}}
 
 #endif

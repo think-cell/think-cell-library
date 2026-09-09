@@ -14,7 +14,7 @@
 
 #include <iostream>
 
-UNITTESTDEF(x3_test_char_class)
+TC_UNIT_TEST_DEFINE(x3_test_char_class)
 {
 	using spirit_test::test;
 	using spirit_test::test_failure;

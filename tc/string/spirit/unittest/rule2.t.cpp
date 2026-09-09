@@ -25,7 +25,7 @@ namespace {
 		bool parse(Iterator&, Iterator const&, Context const&,
 			RuleContext&, Attribute&) const
 		{
-			static_assert(std::is_same<std::remove_cvref_t<decltype(x3::get<Id>(std::declval<Context const&>()))>, x3::unused_type>::value,
+			static_assert(std::same_as<std::remove_cvref_t<decltype(x3::get<Id>(std::declval<Context const&>()))>, x3::unused_type>,
 				"no rule definition injection should occur");
 			return true;
 		}
@@ -35,7 +35,7 @@ namespace {
 	[[maybe_unused]] auto const check_no_rule_injection = check_no_rule_injection_parser<Id>{};
 }
 
-UNITTESTDEF(x3_test_rule2)
+TC_UNIT_TEST_DEFINE(x3_test_rule2)
 {
 	using spirit_test::test_attr;
 	using spirit_test::test;

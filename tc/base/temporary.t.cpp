@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -12,51 +11,51 @@
 #include "return_decltype.h"
 #include "type_traits.h"
 
-STATICASSERTSAME(tc::prvalue_as_temporary_t<int>, TC_FWD(tc::temporary<int, 0>));
-STATICASSERTSAME(tc::prvalue_as_temporary_t<int&>, int&);
-STATICASSERTSAME(tc::prvalue_as_temporary_t<int&&>, int&&);
-STATICASSERTSAME(TC_FWD(tc::prvalue_as_temporary_t<tc::temporary<int, 0>>), TC_FWD(tc::temporary<int, 0>));
-STATICASSERTSAME(TC_FWD(tc::prvalue_as_temporary_t<tc::temporary<int, 1>>), TC_FWD(tc::temporary<int, 1>));
+static_assert(std::same_as<tc::prvalue_as_temporary_t<int>, tc::temporary<int, 0>>);
+static_assert(std::same_as<tc::prvalue_as_temporary_t<int&>, int&>);
+static_assert(std::same_as<tc::prvalue_as_temporary_t<int&&>, int&&>);
+static_assert(std::same_as<tc::prvalue_as_temporary_t<tc::temporary<int, 0>>, tc::temporary<int, 0>>);
+static_assert(std::same_as<tc::prvalue_as_temporary_t<tc::temporary<int, 1>>, tc::temporary<int, 1>>);
 
-STATICASSERTSAME(tc::return_temporary_t<int>, int);
-STATICASSERTSAME(tc::return_temporary_t<int&>, int&);
-STATICASSERTSAME(tc::return_temporary_t<int&&>, int&&);
-STATICASSERTSAME(TC_FWD(tc::return_temporary_t<tc::temporary<int, 0>>), int);
-STATICASSERTSAME(TC_FWD(tc::return_temporary_t<tc::temporary<int const, 0>>), int);
-STATICASSERTSAME(TC_FWD(tc::return_temporary_t<tc::temporary<int, 1>>), TC_FWD(tc::temporary<int, 1>));
+static_assert(std::same_as<tc::return_temporary_t<int>, int>);
+static_assert(std::same_as<tc::return_temporary_t<int&>, int&>);
+static_assert(std::same_as<tc::return_temporary_t<int&&>, int&&>);
+static_assert(std::same_as<tc::return_temporary_t<tc::temporary<int, 0>>, int>);
+static_assert(std::same_as<tc::return_temporary_t<tc::temporary<int const, 0>>, int>);
+static_assert(std::same_as<tc::return_temporary_t<tc::temporary<int, 1>>, tc::temporary<int, 1>>);
 
-STATICASSERTSAME(tc::store_temporary_t<int>, int);
-STATICASSERTSAME(tc::store_temporary_t<int&>, int&);
-STATICASSERTSAME(tc::store_temporary_t<int&&>, int&&);
-STATICASSERTSAME(TC_FWD(tc::store_temporary_t<tc::temporary<int, 0>>), int);
-STATICASSERTSAME(TC_FWD(tc::store_temporary_t<tc::temporary<int const, 0>>), int);
-STATICASSERTSAME(TC_FWD(tc::store_temporary_t<tc::temporary<int, 1>>), int);
+static_assert(std::same_as<tc::store_temporary_t<int>, int>);
+static_assert(std::same_as<tc::store_temporary_t<int&>, int&>);
+static_assert(std::same_as<tc::store_temporary_t<int&&>, int&&>);
+static_assert(std::same_as<tc::store_temporary_t<tc::temporary<int, 0>>, int>);
+static_assert(std::same_as<tc::store_temporary_t<tc::temporary<int const, 0>>, int>);
+static_assert(std::same_as<tc::store_temporary_t<tc::temporary<int, 1>>, int>);
 
-STATICASSERTSAME(tc::unwrap_temporary_t<int>, int);
-STATICASSERTSAME(tc::unwrap_temporary_t<int&>, int&);
-STATICASSERTSAME(tc::unwrap_temporary_t<int&&>, int&&);
-STATICASSERTSAME(TC_FWD(tc::unwrap_temporary_t<tc::temporary<int, 0>>), int&&);
-STATICASSERTSAME(TC_FWD(tc::unwrap_temporary_t<tc::temporary<int, 0>&&>), int&&);
-STATICASSERTSAME(TC_FWD(tc::unwrap_temporary_t<tc::temporary<int, 0> const&&>), int&&);
-STATICASSERTSAME(TC_FWD(tc::unwrap_temporary_t<tc::temporary<int, 0>&>), int&);
-STATICASSERTSAME(TC_FWD(tc::unwrap_temporary_t<tc::temporary<int, 0> const&>), int&);
+static_assert(std::same_as<tc::unwrap_temporary_t<int>, int>);
+static_assert(std::same_as<tc::unwrap_temporary_t<int&>, int&>);
+static_assert(std::same_as<tc::unwrap_temporary_t<int&&>, int&&>);
+static_assert(std::same_as<tc::unwrap_temporary_t<tc::temporary<int, 0>>, int&&>);
+static_assert(std::same_as<tc::unwrap_temporary_t<tc::temporary<int, 0>&&>, int&&>);
+static_assert(std::same_as<tc::unwrap_temporary_t<tc::temporary<int, 0> const&&>, int&&>);
+static_assert(std::same_as<tc::unwrap_temporary_t<tc::temporary<int, 0>&>, int&>);
+static_assert(std::same_as<tc::unwrap_temporary_t<tc::temporary<int, 0> const&>, int&>);
 
-STATICASSERTSAME(TC_FWD(tc::rewrap_temporary_t<int, tc::temporary<int, 0>>), int);
-STATICASSERTSAME(TC_FWD(tc::rewrap_temporary_t<int&, tc::temporary<int, 0>>), int&);
-STATICASSERTSAME(TC_FWD(tc::rewrap_temporary_t<int&&, tc::temporary<int, 0>>), TC_FWD(tc::temporary<int, 0>));
-STATICASSERTSAME(TC_FWD(tc::rewrap_temporary_t<int&&, tc::temporary<int, 0>, tc::temporary<int, 1>>), TC_FWD(tc::temporary<int, 0>));
+static_assert(std::same_as<tc::rewrap_temporary_t<int, tc::temporary<int, 0>>, int>);
+static_assert(std::same_as<tc::rewrap_temporary_t<int&, tc::temporary<int, 0>>, int&>);
+static_assert(std::same_as<tc::rewrap_temporary_t<int&&, tc::temporary<int, 0>>, tc::temporary<int, 0>>);
+static_assert(std::same_as<tc::rewrap_temporary_t<int&&, tc::temporary<int, 0>, tc::temporary<int, 1>>, tc::temporary<int, 0>>);
 
-STATICASSERTSAME(TC_FWD(tc::common_type_t<tc::temporary<int, 0>&&, short&, int const&&>), int);
+static_assert(std::same_as<tc::common_type_t<tc::temporary<int, 0>&&, short&, int const&&>, int>);
 
-STATICASSERTSAME(TC_FWD(tc::common_reference_t<tc::temporary<int, 0>, int&, int&&>), TC_FWD(tc::temporary<int const, 0>));
-STATICASSERTSAME(TC_FWD(tc::common_reference_t<tc::temporary<int, 0>&&, int&, int&&>), TC_FWD(tc::temporary<int const, 0>));
-STATICASSERTSAME(TC_FWD(tc::common_reference_t<tc::temporary<int, 0>, int&&>), TC_FWD(tc::temporary<int, 0>));
-STATICASSERTSAME(TC_FWD(tc::common_reference_t<tc::temporary<int, 0>, int, int&&>), int);
-STATICASSERTSAME(TC_FWD(tc::common_reference_t<tc::temporary<int, 0>, tc::temporary<int, 1>>), TC_FWD(tc::temporary<int, 0>));
+static_assert(std::same_as<tc::common_reference_t<tc::temporary<int, 0>, int&, int&&>, tc::temporary<int const, 0>>);
+static_assert(std::same_as<tc::common_reference_t<tc::temporary<int, 0>&&, int&, int&&>, tc::temporary<int const, 0>>);
+static_assert(std::same_as<tc::common_reference_t<tc::temporary<int, 0>, int&&>, tc::temporary<int, 0>>);
+static_assert(std::same_as<tc::common_reference_t<tc::temporary<int, 0>, int, int&&>, int>);
+static_assert(std::same_as<tc::common_reference_t<tc::temporary<int, 0>, tc::temporary<int, 1>>, tc::temporary<int, 0>>);
 
-STATICASSERTSAME(tc::auto_cref_t<int>, int const);
-STATICASSERTSAME(tc::auto_cref_t<int&>, int const&);
-STATICASSERTSAME(tc::auto_cref_t<int&&>, int const);
-STATICASSERTSAME(TC_FWD(tc::auto_cref_t<tc::temporary<int, 0>>), int const);
-STATICASSERTSAME(TC_FWD(tc::auto_cref_t<tc::temporary<int const, 0>>), int const);
-STATICASSERTSAME(TC_FWD(tc::auto_cref_t<tc::temporary<int, 1>>), TC_FWD(tc::temporary<int const, 1> const));
+static_assert(std::same_as<tc::auto_cref_t<int>, int const>);
+static_assert(std::same_as<tc::auto_cref_t<int&>, int const&>);
+static_assert(std::same_as<tc::auto_cref_t<int&&>, int const>);
+static_assert(std::same_as<tc::auto_cref_t<tc::temporary<int, 0>>, int const>);
+static_assert(std::same_as<tc::auto_cref_t<tc::temporary<int const, 0>>, int const>);
+static_assert(std::same_as<tc::auto_cref_t<tc::temporary<int, 1>>, tc::temporary<int const, 1> const>);

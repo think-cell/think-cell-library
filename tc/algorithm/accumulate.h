@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -9,67 +8,64 @@
 #pragma once
 
 #include "for_each.h"
-#include "../base/modified.h"
 #include "../optional.h"
 
 namespace tc {
-	/////////////////////////////////////////////////////
-	// accumulate
-
 	namespace no_adl {
-		template< typename T, typename AccuOp >
-		struct accumulate_fn /*final*/ {
-			T * m_pt;
-			AccuOp * m_paccuop;
-			constexpr accumulate_fn( T & t, AccuOp & accuop ) noexcept
-			:  m_pt(std::addressof(t)), m_paccuop(std::addressof(accuop))
-			{}
-
+		template<typename T, typename AccuOp>
+		struct accumulator /*not final*/ { // MSVC workaround: not a lambda for shorter symbol names
+			T& m_t;
+			TC_NO_UNIQUE_ADDRESS AccuOp m_accuop;
 			template<typename S>
-			constexpr auto operator()(S&& s) const& MAYTHROW {
-				return tc::continue_if_not_break(*m_paccuop, *m_pt, tc_move_if_owned(s));
-			}
+			TC_DEBUGINLINE constexpr auto operator()(S&& s) const& return_MAYTHROW(
+				tc::continue_if_not_break(m_accuop, m_t, tc_move_if_owned(s))
+			)
 		};
 	}
 
-	template< typename Rng, typename T, typename AccuOp >
-	[[nodiscard]] constexpr T accumulate(Rng&& rng, T t, AccuOp accuop) MAYTHROW {
-		tc::for_each(tc_move_if_owned(rng), no_adl::accumulate_fn<T,AccuOp>(t,accuop));
-		return t;
-	}
+	template<typename Rng, typename T, typename AccuOp>
+	[[nodiscard]] constexpr T accumulate(Rng&& rng, T t, AccuOp&& accuop) return_MAYTHROW(
+		tc::for_each(tc_move_if_owned(rng), no_adl::accumulator{t, tc_move_if_owned(accuop)}),
+		tc_move(t) // no automatic move when returning comma operator
+	)
 
 	namespace no_adl {
-		template< typename T, typename AccuOp >
-		struct [[nodiscard]] accumulator_with_front /*final*/ {
-			std::optional<T> & m_t;
-			AccuOp m_accuop;
+		template<typename TOptional, typename AccuOp, typename FnBreakOrContinue = tc::constexpr_function<tc::constant<tc::continue_>{}>>
+		struct accumulator_with_front /*not final*/ { // MSVC workaround: not a lambda for shorter symbol names
+			TOptional& m_ot;
+			TC_NO_UNIQUE_ADDRESS AccuOp m_accuop;
+			TC_NO_UNIQUE_ADDRESS FnBreakOrContinue m_fnbreakorcontinue;
 
-			template< typename S >
-			constexpr auto operator()( S&& s ) const& MAYTHROW {
-				return tc_conditional_prvalue_as_val(
-					m_t,
-					tc::continue_if_not_break( m_accuop, *m_t, tc_move_if_owned(s) ),
-					TC_FWD(tc::optional_emplace(m_t, tc_move_if_owned(s)), tc::constant<tc::continue_>())
+			template<typename S>
+			TC_DEBUGINLINE constexpr auto operator()(S&& s) const& noexcept(
+				noexcept(tc_invoke(m_accuop, *m_ot, tc_move_if_owned(s))) &&
+				noexcept(m_fnbreakorcontinue(*m_ot))
+			) {
+				tc_return_break_or_continue(
+					(tc_conditional_prvalue_as_val(
+						m_ot,
+						tc::continue_if_not_break(m_accuop, *m_ot, tc_move_if_owned(s)),
+						(tc::discard(tc::optional_emplace(m_ot, tc_move_if_owned(s))), tc::constant<tc::continue_>()) // tc::discard to avoid calling overloaded operator,
+					))
+					(m_fnbreakorcontinue(*m_ot))
 				);
 			}
 		};
 	}
+	using no_adl::accumulator_with_front;
 
-	template<typename Value, typename AccuOp>
-	constexpr no_adl::accumulator_with_front<Value, AccuOp> make_accumulator_with_front(std::optional<Value>& value, AccuOp&& accumulate) noexcept {
-		return {value, tc_move_if_owned(accumulate)};
-	}
-
-	template<typename T, typename Rng, typename AccuOp>
-	[[nodiscard]] constexpr std::optional<T> accumulate_with_front(Rng&& rng, AccuOp&& accuop) MAYTHROW {
-		static_assert(tc::decayed<T>);
-		std::optional<T> t;
-		tc::for_each(tc_move_if_owned(rng), tc::make_accumulator_with_front(t, tc_move_if_owned(accuop)));
-		return t;
-	}
-
-	template<typename Rng, typename AccuOp>
-	[[nodiscard]] constexpr auto accumulate_with_front(Rng&& rng, AccuOp&& accuop) MAYTHROW {
-		return tc::accumulate_with_front<tc::range_value_t<Rng>>(tc_move_if_owned(rng), tc_move_if_owned(accuop));
+	template<typename RangeReturn = tc::return_value, typename Rng, typename AccuOp, typename FnBreakOrContinue = tc::constexpr_function<tc::constant<tc::continue_>{}>>
+	[[nodiscard]] constexpr auto accumulate_with_front(Rng&& rng, AccuOp&& accuop, FnBreakOrContinue&& predContinue = {}) noexcept(
+		noexcept(tc::for_each(tc_move_if_owned(rng), tc::accumulator_with_front{std::declval<std::optional<tc::range_value_t<Rng>>&>(), tc_move_if_owned(accuop), tc_move_if_owned(predContinue)}))
+	) {
+		std::optional<tc::range_value_t<Rng>> ot;
+		tc::for_each(tc_move_if_owned(rng), tc::accumulator_with_front{ot, tc_move_if_owned(accuop), tc_move_if_owned(predContinue)});
+		if constexpr(std::same_as<RangeReturn, tc::return_value_or_none>) {
+			return ot;
+		} else if(ot) {
+			return RangeReturn::template pack_element<Rng>(*tc_move(ot));
+		} else {
+			return RangeReturn::template pack_no_element<Rng>();
+		}
 	}
 }

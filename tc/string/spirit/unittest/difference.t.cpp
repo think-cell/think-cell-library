@@ -10,7 +10,7 @@
 #include <string>
 #include <iostream>
 
-UNITTESTDEF(x3_test_difference)
+TC_UNIT_TEST_DEFINE(x3_test_difference)
 {
 	using boost::spirit::x3::ascii::char_;
 	using boost::spirit::x3::ascii::space;

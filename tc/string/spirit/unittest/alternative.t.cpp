@@ -11,6 +11,7 @@
 #include <boost/variant.hpp>
 #include <boost/fusion/include/vector.hpp>
 #include <boost/fusion/include/at.hpp>
+#include <boost/core/noncopyable.hpp>
 
 #include <string>
 #include <iostream>
@@ -46,7 +47,7 @@ struct stationary : boost::noncopyable
 };
 
 
-UNITTESTDEF(x3_test_alternative)
+TC_UNIT_TEST_DEFINE(x3_test_alternative)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;

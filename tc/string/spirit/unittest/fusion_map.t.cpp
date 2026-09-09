@@ -33,7 +33,7 @@ bool test_attr(const std::string in,Parser const& p, Attribute& attr) {
 	return boost::spirit::x3::parse(it,in.end(), p, attr);
 }
 
-UNITTESTDEF(x3_test_fusion_map)
+TC_UNIT_TEST_DEFINE(x3_test_fusion_map)
 {
 	using spirit_test::test;
 	using boost::spirit::x3::lit;

@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -13,8 +12,8 @@
 
 #include <list>
 
-UNITTESTDEF(tc_reverse_random_access) {
-	TEST_RANGE_EQUAL(tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3)), tc::reverse(tc_as_constexpr(tc::make_array(tc::aggregate_tag, 3,2,1))));
+TC_STATIC_UNIT_TEST_DEFINE(tc_reverse_random_access) {
+	TC_TEST_RANGE_EQUAL(tc::reverse(tc_as_constexpr(tc::make_array(tc::aggregate_tag, 3,2,1))), tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3)));
 
 	// test iterators:
 	auto rng = tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3));
@@ -38,7 +37,7 @@ UNITTESTDEF(tc_reverse_random_access) {
 
 #include <numeric>
 
-UNITTESTDEF(tc_reverse_binary_search) {
+TC_STATIC_UNIT_TEST_DEFINE(tc_reverse_binary_search) {
 	tc::vector<int> vecn(64);
 	std::iota(tc::begin(vecn), tc::end(vecn), 0);
 
@@ -57,7 +56,7 @@ UNITTESTDEF(tc_reverse_binary_search) {
 	);
 }
 
-UNITTESTDEF(tc_reverse_bidirectional) {
+TC_UNIT_TEST_DEFINE(tc_reverse_bidirectional) { // TODO C++26 constexpr - use TC_STATIC_UNIT_TEST_DEFINE
 	std::list<int> rng{1,2,3};
 	auto rngrev = tc::reverse(rng);
 	auto it = tc::begin(rngrev);
@@ -66,15 +65,15 @@ UNITTESTDEF(tc_reverse_bidirectional) {
 	_ASSERTEQUAL(*it++, 1);
 	_ASSERTEQUAL(tc::end(rngrev), it);
 
-	TEST_RANGE_EQUAL(tc::reverse(rng), tc_as_constexpr(tc::make_array(tc::aggregate_tag, 3,2,1)));
-	TEST_RANGE_EQUAL(tc::reverse(tc::reverse(rng)), rng);
+	TC_TEST_RANGE_EQUAL(tc::reverse(rng), tc_as_constexpr(tc::make_array(tc::aggregate_tag, 3,2,1)));
+	TC_TEST_RANGE_EQUAL(tc::reverse(tc::reverse(rng)), rng);
 }
 
-UNITTESTDEF(tc_reverse_base_bound) {
+TC_UNIT_TEST_DEFINE(tc_reverse_base_bound) { // TODO C++26 constexpr - use TC_STATIC_UNIT_TEST_DEFINE
 	std::list<int> rng{1,2,3,4};
 	auto rngreverse = tc::reverse(rng);
-	auto it = tc_modified(tc_modified(tc::begin(rngreverse), ++_), ++_);
-	TEST_RANGE_EQUAL(
+	auto it = tc::next(tc::next(tc::begin(rngreverse)));
+	TC_TEST_RANGE_EQUAL(
 		tc::reverse(tc::take(rngreverse,it)),
 		tc::drop(rng, it.border_base())
 	);
@@ -82,25 +81,25 @@ UNITTESTDEF(tc_reverse_base_bound) {
 	_ASSERTEQUAL(*it,*it.element_base());
 }
 
-UNITTESTDEF(tc_reverse_drop_first_last_inplace) {
+TC_STATIC_UNIT_TEST_DEFINE(tc_reverse_drop_first_last_inplace) {
 	tc::vector<int> vecn{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
-	auto&& rngnReverse = tc::reverse(tc::all(vecn));
+	auto&& rngnReverse = tc::reverse(tc::sliceable(vecn));
 
 	tc::drop_first_inplace(rngnReverse, 0);
-	TEST_RANGE_EQUAL(rngnReverse, (tc::vector<int>{9, 8, 7, 6, 5, 4, 3, 2, 1, 0}));
+	TC_TEST_RANGE_EQUAL(rngnReverse, (tc::vector<int>{9, 8, 7, 6, 5, 4, 3, 2, 1, 0}));
 
 	tc::drop_first_inplace(rngnReverse, 1);
-	TEST_RANGE_EQUAL(rngnReverse, (tc::vector<int>{8, 7, 6, 5, 4, 3, 2, 1, 0}));
+	TC_TEST_RANGE_EQUAL(rngnReverse, (tc::vector<int>{8, 7, 6, 5, 4, 3, 2, 1, 0}));
 
 	tc::drop_first_inplace(rngnReverse, 2);
-	TEST_RANGE_EQUAL(rngnReverse, (tc::vector<int>{6, 5, 4, 3, 2, 1, 0}));
+	TC_TEST_RANGE_EQUAL(rngnReverse, (tc::vector<int>{6, 5, 4, 3, 2, 1, 0}));
 
 	tc::drop_last_inplace(rngnReverse, 0);
-	TEST_RANGE_EQUAL(rngnReverse, (tc::vector<int>{6, 5, 4, 3, 2, 1, 0}));
+	TC_TEST_RANGE_EQUAL(rngnReverse, (tc::vector<int>{6, 5, 4, 3, 2, 1, 0}));
 
 	tc::drop_last_inplace(rngnReverse, 1);
-	TEST_RANGE_EQUAL(rngnReverse, (tc::vector<int>{6, 5, 4, 3, 2, 1}));
+	TC_TEST_RANGE_EQUAL(rngnReverse, (tc::vector<int>{6, 5, 4, 3, 2, 1}));
 
 	tc::drop_last_inplace(rngnReverse, 2);
-	TEST_RANGE_EQUAL(rngnReverse, (tc::vector<int>{6, 5, 4, 3}));
+	TC_TEST_RANGE_EQUAL(rngnReverse, (tc::vector<int>{6, 5, 4, 3}));
 }

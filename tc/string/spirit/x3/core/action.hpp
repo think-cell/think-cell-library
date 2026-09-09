@@ -11,7 +11,8 @@
 #include "../support/traits/attribute_of.hpp"
 #include "call.hpp"
 #include "../nonterminal/detail/transform_attribute.hpp"
-#include <boost/range/iterator_range_core.hpp>
+
+#include "../../../../range/subrange.h"
 
 namespace boost { namespace spirit { namespace x3
 {
@@ -36,7 +37,7 @@ namespace boost { namespace spirit { namespace x3
 
 		template <typename Iterator, typename Context, typename RuleContext, typename Attribute>
 		bool call_action(
-			Iterator& first, Iterator const& last
+			Iterator& first, auto const& last
 		  , Context const& context, RuleContext& rcontext, Attribute& attr) const
 		{
 			bool pass = true;
@@ -47,7 +48,7 @@ namespace boost { namespace spirit { namespace x3
 
 		template <typename Iterator, typename Context
 		  , typename RuleContext, typename Attribute>
-		bool parse_main(Iterator& first, Iterator const& last
+		bool parse_main(Iterator& first, auto const& last
 		  , Context const& context, RuleContext& rcontext, Attribute& attr) const
 		{
 			Iterator save = first;
@@ -65,17 +66,17 @@ namespace boost { namespace spirit { namespace x3
 
 		// attr==raw_attribute_type, action wants iterator_range (see raw.hpp)
 		template <typename Iterator, typename Context, typename RuleContext>
-		bool parse_main(Iterator& first, Iterator const& last
+		bool parse_main(Iterator& first, auto const& last
 		  , Context const& context, RuleContext& rcontext, raw_attribute_type&) const
 		{
-			boost::iterator_range<Iterator> rng;
 			// synthesize the attribute since one is not supplied
+			auto rng = tc::slice(first, first); // tc::slice_t may not be default constructible
 			return parse_main(first, last, context, rcontext, rng);
 		}
 
 		// attr==unused, action wants attribute
 		template <typename Iterator, typename Context, typename RuleContext>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, RuleContext& rcontext, unused_type) const
 		{
 			typedef typename
@@ -90,7 +91,7 @@ namespace boost { namespace spirit { namespace x3
 		// main parse function
 		template <typename Iterator, typename Context
 			, typename RuleContext, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, RuleContext& rcontext, Attribute& attr) const
 		{
 			return parse_main(first, last, context, rcontext, attr);

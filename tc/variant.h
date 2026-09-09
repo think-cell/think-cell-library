@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -12,23 +11,38 @@
 #include "base/type_traits.h"
 #include "base/functors.h"
 #include "base/casts.h"
-#include "base/explicit_cast.h"
+#include "base/make.h"
 #include "base/invoke_with_constant.h"
 #include "optional.h"
 #include <variant>
 
-/*
- Extensions to make std::variant easier to use
+#ifdef TC_MSVC_WORKAROUND
+namespace tc {
+	namespace no_adl {
+		template <typename T>
+		struct fn_holds_alternative_customization : fn_customization {
+			TC_DEBUGINLINE static constexpr bool operator()(auto const& v) noexcept {
+				return std::holds_alternative<T>(v);
+			}
+		};
+	}
+}
 
- std::get_if takes a pointer to the variant and returns a pointer.
- tc::get_if takes a reference to the variant and returns tc::optional<TRef>.
-*/
+namespace std {
+	template <typename T>
+	auto holds_alternative() TC_UNEVALUATED -> tc::no_adl::fn_holds_alternative_customization<T>;
+}
+#endif
 
 namespace tc {
+	/*
+	 std::get_if takes a pointer to the variant and returns a pointer.
+	 tc::get_if takes a reference to the variant and returns tc::optional<TRef>.
+	*/
 	template<std::size_t I, typename Variant> requires (I < boost::mp11::mp_size<typename tc::is_instance_or_derived<std::remove_reference_t<Variant>, std::variant>::arguments>::value)
 	[[nodiscard]] constexpr auto get_if(Variant&& v) noexcept -> tc::optional<tc::apply_cvref_t<std::variant_alternative_t<I, typename tc::is_instance_or_derived<std::remove_reference_t<Variant>, std::variant>::base_instance>, Variant&&>> {
 		if(auto pval=std::get_if<I>(std::addressof(v))) {
-			return tc::forward_like<Variant>(*pval);
+			return {std::in_place, tc::forward_like<Variant>(*pval)};
 		} else {
 			return std::nullopt;
 		}
@@ -37,38 +51,73 @@ namespace tc {
 	template<typename T, typename Variant> requires boost::mp11::mp_set_contains<typename tc::is_instance_or_derived<std::remove_reference_t<Variant>, std::variant>::arguments, T>::value
 	[[nodiscard]] constexpr auto get_if(Variant&& v) noexcept -> tc::optional<tc::apply_cvref_t<T, Variant&&>> {
 		if(auto pval=std::get_if<T>(std::addressof(v))) {
-			return tc::forward_like<Variant>(*pval);
+			return {std::in_place, tc::forward_like<Variant>(*pval)};
 		} else {
 			return std::nullopt;
 		}
 	}
-}
 
-/*
- tc::get overloads for std::variant so we can use tc::get<I> with tuples and variants.
- 
-```
-	std::variant<int, std::string> var = "Hello World";
-	_ASSERT(tc::equal(tc::get<1>(var), "Hello World"));
-
-	static_assert(std::is_same_v<decltype(tc::get<1>(tc_move(var))), std::string&&>);
-	auto str(tc::get<1>(tc_move(var))); // will call move constructor
-
-```
-*/
-namespace tc_get_impl {
-	template<std::size_t I, typename Variant> requires (I < boost::mp11::mp_size<typename tc::is_instance_or_derived<std::remove_reference_t<Variant>, std::variant>::arguments>::value)
-	[[nodiscard]] constexpr decltype(auto) get(Variant&& v) noexcept {
-		return tc::forward_like<Variant>(*VERIFYNORETURN(tc::get_if<I>(v)));
+	namespace no_adl {
+		template <typename T>
+		struct fn_get_if_customization : fn_customization {
+			TC_DEBUGINLINE static constexpr decltype(auto) operator()(auto&& v) noexcept {
+				return tc::get_if<T>(tc_move_if_owned(v));
+			}
+		};
 	}
 
-	template<typename T, typename Variant> requires boost::mp11::mp_set_contains<typename tc::is_instance_or_derived<std::remove_reference_t<Variant>, std::variant>::arguments, T>::value
-	[[nodiscard]] constexpr decltype(auto) get(Variant&& v) noexcept {
-		return tc::forward_like<Variant>(*VERIFYNORETURN(tc::get_if<T>(v)));
-	}
-}
+	template <typename T>
+	auto get_if() TC_UNEVALUATED -> tc::no_adl::fn_get_if_customization<T>;
 
-namespace tc {
+	/*
+	 tc::get overloads for std::variant so we can use tc::get<I> with variants.
+	 
+	```
+		std::variant<int, std::string> var = "Hello World";
+		_ASSERT(tc::equal(tc::get<1>(var), "Hello World"));
+
+		static_assert(std::is_same_v<decltype(tc::get<1>(tc_move(var))), std::string&&>);
+		auto str(tc::get<1>(tc_move(var))); // will call move constructor
+
+	```
+	*/
+	template<std::size_t i, typename Variant> requires tc::instance_or_derived<tc::remove_ref_temporary_t<Variant>, std::variant>
+	[[nodiscard]] TC_DEBUGINLINE constexpr decltype(auto) get(Variant&& v) noexcept {
+		auto const ptr = VERIFYNORETURN(std::get_if<i>(std::addressof(tc_unwrap_temporary(v))));
+		if constexpr(std::is_reference<std::variant_alternative_t<i, typename tc::is_instance_or_derived<tc::remove_ref_temporary_t<Variant>, std::variant>::base_instance>>::value) {
+			return tc::forward_like<tc::unwrap_temporary_t<Variant>>(*ptr);
+		} else {
+			return tc_rewrap_temporary(Variant, tc::forward_like<tc::unwrap_temporary_t<Variant>>(*ptr));
+		}
+	}
+
+	template<typename T, typename Variant> requires tc::instance_or_derived<tc::remove_ref_temporary_t<Variant>, std::variant>
+	[[nodiscard]] TC_DEBUGINLINE constexpr decltype(auto) get(Variant&& v) noexcept {
+		auto const ptr = VERIFYNORETURN(std::get_if<T>(std::addressof(tc_unwrap_temporary(v))));
+		if constexpr(std::is_reference<T>::value) {
+			return tc::forward_like<tc::unwrap_temporary_t<Variant>>(*ptr);
+		} else {
+			return tc_rewrap_temporary(Variant, tc::forward_like<tc::unwrap_temporary_t<Variant>>(*ptr));
+		}
+	}
+
+	template<typename T, typename Src> requires std::same_as<T, tc::remove_cvref_temporary_t<Src>>
+	[[nodiscard]] TC_DEBUGINLINE constexpr decltype(auto) get(Src&& src) noexcept {
+		return tc_move_if_owned(src);
+	}
+	
+	namespace no_adl {
+		template <typename T>
+		struct fn_get_customization : fn_customization {
+			TC_DEBUGINLINE static constexpr decltype(auto) operator()(auto&& v) noexcept {
+				return tc::get<T>(tc_move_if_owned(v));
+			}
+		};
+	}
+
+	template <typename T>
+	auto get() TC_UNEVALUATED -> tc::no_adl::fn_get_customization<T>;
+
 	namespace detail {
 		namespace no_adl {
 			template<typename Overload>
@@ -100,9 +149,9 @@ namespace tc {
 			template<typename Result, typename Overload>
 			struct projected_result {
 				Overload const& m_overload;
-				constexpr Result operator()(auto&&... args) MAYTHROW {
-					return tc_invoke_pack(m_overload, tc_move_if_owned(args));
-				}
+				TC_DEBUGINLINE constexpr Result operator()(auto&&... args) const& return_MAYTHROW(
+					tc_invoke_pack(m_overload, tc_move_if_owned(args))
+				)
 			};
 		}
 	}
@@ -157,28 +206,36 @@ namespace tc {
 		struct [[nodiscard]] fn_visit_impl : private Overload {
 			using Overload::Overload;
 			template<typename... Variant> requires (... && tc::instance_or_derived<std::remove_reference_t<Variant>, std::variant>)
-			constexpr detail::visit_result_t<Overload, Variant...> operator()(Variant&&... v) const& MAYTHROW {
+			constexpr detail::visit_result_t<Overload, Variant...> operator()(Variant&&... v) const& noexcept(
+				boost::mp11::mp_apply<
+					boost::mp11::mp_all,
+					boost::mp11::mp_product<
+						boost::mp11::mp_bind_front<
+							/*std::visit*/std::is_nothrow_invocable,
+							detail::no_adl::projected_result<detail::visit_result_t<Overload, Variant...>, Overload> const&
+						>::template fn,
+						tc::mp_transform<
+							boost::mp11::mp_bind_back<tc::apply_cvref_t, /*Src*/Variant&&>::template fn,
+							typename tc::is_instance_or_derived<std::remove_reference_t<Variant>, std::variant>::arguments
+						>...
+					>
+				>::value
+			) {
 				([&]() noexcept { _ASSERTNORETURN( !v.valueless_by_exception() ); tc::discard(v); }(), ...);
-				return
-#ifdef TC_MAC
-					std::__variant_detail::__visitation::__variant::__visit_value // does not throw std::bad_variant_access, which is not supported until macOS 10.14
-#else
-					std::visit
-#endif
-					(
-						detail::no_adl::projected_result<detail::visit_result_t<Overload, Variant...>, Overload>{*this},
-						tc_move_if_owned(v)...
-					);
+				return std::visit(
+					detail::no_adl::projected_result<detail::visit_result_t<Overload, Variant...>, Overload>{*this},
+					tc_move_if_owned(v)...
+				);
 			}
 
-			template<typename... T> requires (... && (!tc::instance_or_derived<std::remove_reference_t<T>, std::variant>))
-			constexpr decltype(auto) operator()(T&&... t) const& MAYTHROW {
-				return tc_invoke_pack(tc::base_cast<Overload>(*this), tc_move_if_owned(t));
-			}
+			template<TC_ENABLE_SFINAE, typename... T TC_REQUIRES_CWG2369_WORKAROUND(... && (!tc::instance_or_derived<std::remove_reference_t<T>, std::variant>))
+			TC_DEBUGINLINE constexpr auto operator()(T&&... t) const& return_decltype_allow_xvalue_MAYTHROW(
+				tc_invoke_pack(tc::base_cast<Overload>(*TC_SFINAE_VALUE(this)), tc_move_if_owned(t))
+			)
 		};
 	}
 	template<typename... F>
-	constexpr auto fn_visit(F&&... f) noexcept {
+	TC_DEBUGINLINE constexpr auto fn_visit(F&&... f) noexcept {
 		return no_adl::fn_visit_impl<tc::overload<F...>>(tc_move_if_owned(f)...);
 	}
 
@@ -193,56 +250,76 @@ namespace tc {
 	}
 	using no_adl::variant_type_index;
 
-	namespace explicit_convert_detail {
+	namespace make_detail {
 		template<typename VarTarget, typename VarSourceNocvref, typename VarSource>
-		constexpr bool explicit_castable_between_variants_impl = false;
+		constexpr bool makeable_between_variants_impl = false;
 
-		template<typename... TT, typename... TS, typename VarSource> requires (... && tc::explicit_castable_from<TT, tc::apply_cvref_t<TS, VarSource>>)
-		constexpr bool explicit_castable_between_variants_impl<std::variant<TT...>, std::variant<TS...>, VarSource> = true;
+		template<typename... TT, typename... TS, typename VarSource> requires (... && tc::makeable_from<TT, tc::apply_cvref_t<TS, VarSource>>)
+		constexpr bool makeable_between_variants_impl<std::variant<TT...>, std::variant<TS...>, VarSource> = true;
 
 		template<typename VarTarget, typename VarSource>
-		concept explicit_castable_between_variants=explicit_castable_between_variants_impl<VarTarget, typename tc::is_instance_or_derived<std::remove_reference_t<VarSource>, std::variant>::base_instance, VarSource>;
+		concept makeable_between_variants=makeable_between_variants_impl<VarTarget, typename tc::is_instance_or_derived<std::remove_reference_t<VarSource>, std::variant>::base_instance, VarSource>;
 	}
 
-	namespace explicit_convert_adl {
-		template<typename TVariant, std::size_t I, typename... Args, tc::explicit_castable_from<Args...> Alternative = std::variant_alternative_t<I, TVariant>>
-		constexpr TVariant explicit_convert_impl(adl_tag_t, std::type_identity<TVariant>, std::in_place_index_t<I> tag, Args&&... args) noexcept(
-			noexcept(tc::explicit_cast<Alternative>(tc_move_if_owned(args)...))
+	namespace make_adl {
+		template<typename TVariant, std::size_t I, typename... Args, tc::makeable_from<Args...> Alternative = std::variant_alternative_t<I, TVariant>>
+		constexpr TVariant make_impl(adl_tag_t, std::type_identity<TVariant>, std::in_place_index_t<I> tag, Args&&... args) noexcept(
+			noexcept(tc::make<Alternative>(tc_move_if_owned(args)...))
 		) {
-			return tc::with_lazy_explicit_cast<Alternative>(
+			return tc::with_lazy_make<Alternative>(
 				[](auto&&... args) return_ctor_MAYTHROW(TVariant, (std::in_place_index<I>, tc_move_if_owned(args)...)),
 				tc_move_if_owned(args)...
 			);
 		}
 
 		template<typename TVariant, typename T, typename... Args>
-		constexpr auto explicit_convert_impl(adl_tag_t, std::type_identity<TVariant>, std::in_place_type_t<T>, Args&&... args) return_decltype_MAYTHROW(
-			tc::explicit_cast<TVariant>(std::in_place_index_t<tc::variant_type_index<TVariant, T>::value>(), tc_move_if_owned(args)...)
+		constexpr auto make_impl(adl_tag_t, std::type_identity<TVariant>, std::in_place_type_t<T>, Args&&... args) return_decltype_MAYTHROW(
+			tc::make<TVariant>(std::in_place_index_t<tc::variant_type_index<TVariant, T>::value>(), tc_move_if_owned(args)...)
 		)
 
-		template<typename... TT, typename Variant> requires	tc::explicit_convert_detail::explicit_castable_between_variants<std::variant<TT...>, Variant>
-		std::variant<TT...> explicit_convert_impl(adl_tag_t, std::type_identity<std::variant<TT...>>, Variant&& var) MAYTHROW {
+		template<typename... TT, typename Variant> requires	tc::make_detail::makeable_between_variants<std::variant<TT...>, Variant>
+		constexpr std::variant<TT...> make_impl(adl_tag_t, std::type_identity<std::variant<TT...>>, Variant&& var) MAYTHROW {
 			using TTarget = std::variant<TT...>;
 			return tc::invoke_with_constant<std::make_index_sequence<sizeof...(TT)>>(
 				[&](auto const nconstIndex) MAYTHROW -> TTarget {
-					return TTarget(std::in_place_index_t<nconstIndex()>(), tc::lazy_explicit_cast<std::variant_alternative_t<nconstIndex(), TTarget>>(tc::get<nconstIndex()>(tc_move_if_owned(var))));
+					return TTarget(std::in_place_index_t<nconstIndex()>(), tc::lazy_make<std::variant_alternative_t<nconstIndex(), TTarget>>(tc::get<nconstIndex()>(tc_move_if_owned(var))));
 				},
 				var.index()
 			); // MAYTHROW
 		}
 	}
 
+	namespace no_adl {
+		template<typename TVariant, std::size_t I>
+		struct fn_variant_emplace final { // MSVC workaround: not a lambda for shorter symbol names
+			TVariant& m_var;
+			constexpr decltype(auto) operator()(auto&&... args) MAYTHROW {
+#if __cpp_lib_variant < 202106L // Our version of libc++ is lacking in std::variant constexpr support.
+				if consteval {
+					tc::renew(m_var, std::in_place_index<I>, tc_move_if_owned(args)...);
+					return tc::get<I>(m_var);
+				}
+#elif defined(TC_MSVC_WORKAROUND) // https://developercommunity.visualstudio.com/t/post/11167621
+				if constexpr (tc::empty_type<std::variant_alternative_t<I, TVariant>>) {
+					if consteval {
+						tc::renew(m_var, std::in_place_index<I>, tc_lazy(std::variant_alternative_t<I, TVariant>()));
+					}
+				}
+#endif
+				return m_var.template emplace<I>(tc_move_if_owned(args)...);
+			}
+		};
+	}
+
 	template<std::size_t I, typename TVariant, typename... Args>
-	std::variant_alternative_t<I, TVariant>& emplace(TVariant& var, Args&&... args) MAYTHROW {
-		if constexpr (tc::safely_constructible_from<std::variant_alternative_t<I, TVariant>, Args&&...>) {
-			return var.template emplace<I>(tc_move_if_owned(args)...);
-		} else {
-			return var.template emplace<I>(tc::lazy_explicit_cast<std::variant_alternative_t<I, TVariant>>(tc_move_if_owned(args)...));
-		}
+	constexpr std::variant_alternative_t<I, TVariant>& emplace(TVariant& var, Args&&... args)
+		noexcept(noexcept(tc::make<std::variant_alternative_t<I, TVariant>>(tc_move_if_owned(args)...)))
+	{
+		return tc::with_lazy_make<std::variant_alternative_t<I, TVariant>>(no_adl::fn_variant_emplace<TVariant, I>{var}, tc_move_if_owned(args)...);
 	}
 
 	template<typename T, typename TVariant, typename... Args>
-	auto emplace (TVariant& var, Args&&... args) return_decltype_MAYTHROW (
+	constexpr auto emplace(TVariant& var, Args&&... args) return_decltype_MAYTHROW(
 		tc::emplace<tc::variant_type_index<TVariant, T>::value>(var, tc_move_if_owned(args)...)
 	)
 }
@@ -256,10 +333,10 @@ namespace tc {
 			tc::safely_convertible_to<decltype(std::declval<Lhs>()==std::declval<Rhs>()), bool> ||
 			tc::safely_convertible_to<decltype(std::declval<Rhs>()==std::declval<Lhs>()), bool>
 		struct is_equality_comparable_with<Lhs, Rhs> final: tc::constant<true> {
-			STATICASSERTSAME(
+			static_assert(std::same_as<
 				decltype(std::declval<Lhs>()==std::declval<Rhs>()),
 				decltype(std::declval<Rhs>()==std::declval<Lhs>())				
-			);
+			>);
 		};
 	}
 	using no_adl::is_equality_comparable_with;
@@ -276,6 +353,11 @@ namespace tc {
 		{};
 	}
 	using no_adl::is_variant_equality_comparable_to_value;
+
+	namespace nothrow_equality_comparable_adl {
+		template<typename... T> requires (... && requires { std::declval<T const&>() == std::declval<T const&>(); })
+		tc::constant<(... && tc::nothrow_equality_comparable<T const&, T const&>)> nothrow_equality_comparable_impl(adl_tag_t, std::variant<T...> const&, std::variant<T...> const&) noexcept;
+	}
 }
 
 namespace tc::variant_detail {
@@ -297,12 +379,12 @@ namespace tc::variant_detail {
 
 namespace tc::equal_to_adl {
 	template<typename... Ts, typename TRhs>
-	auto equal_to_impl(adl_tag_t, std::variant<Ts...> const& lhs, TRhs const& rhs) return_decltype_noexcept(
+	TC_DEBUGINLINE auto equal_to_impl(adl_tag_t, std::variant<Ts...> const& lhs, TRhs const& rhs) return_decltype_noexcept(
 		tc::variant_detail::equal_to_impl(lhs, rhs)
 	)
 
 	template<typename TLhs, typename... Ts>
-	auto equal_to_impl(adl_tag_t, TLhs const& lhs, std::variant<Ts...> const& rhs) return_decltype_noexcept(
+	TC_DEBUGINLINE auto equal_to_impl(adl_tag_t, TLhs const& lhs, std::variant<Ts...> const& rhs) return_decltype_noexcept(
 		tc::variant_detail::equal_to_impl(rhs, lhs)
 	)
 }
@@ -317,3 +399,18 @@ static_assert( std::is_nothrow_move_constructible< std::variant<int, double, tc:
 	static_assert( !std::is_rvalue_reference<decltype((val))>::value ); \
 	return tc_conditional_prvalue_as_val(o, f(*o), TC_FWD(val)); \
 }(tc::get_if<type>(var)))
+
+
+namespace tc {
+	auto conditional_variant(tc::bool_context const b, auto&& fnTrue, auto&& fnFalse) MAYTHROW {
+		using Result = std::variant<decltype(tc_move_if_owned(fnTrue)()), decltype(tc_move_if_owned(fnFalse)())>;
+		if (b) {
+			return Result(std::in_place_index<0>, tc::make_lazy(tc_move_if_owned(fnTrue)));
+		} else {
+			return Result(std::in_place_index<1>, tc::make_lazy(tc_move_if_owned(fnFalse)));
+		}
+	}
+}
+
+#define tc_conditional_variant(b, x, y) \
+	tc::conditional_variant(b, tc_lazy_prvalue(x), tc_lazy_prvalue(y))

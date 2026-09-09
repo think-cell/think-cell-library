@@ -35,7 +35,7 @@ namespace boost { namespace spirit { namespace x3
 		  : n(n_) {}
 
 		template <typename Iterator, typename Context, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, Attribute& attr_param) const
 		{
 			x3::skip_over(first, last, context);
@@ -67,7 +67,7 @@ namespace boost { namespace spirit { namespace x3
 			!is_same<unused_type, attribute_type>::value;
 
 		template <typename Iterator, typename Context, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, Attribute& attr_param) const
 		{
 			x3::skip_over(first, last, context);
@@ -100,7 +100,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 	};
 
-#define BOOST_SPIRIT_MAKE_BINARY_PRIMITIVE(name, endiantype, attrtype, bits)                  \
+#define BOOST_SPIRIT_MAKE_BINARY_PRIMITIVE(name, endiantype, attrtype, bits) \
 	typedef any_binary_parser< attrtype, boost::endian::order::endiantype, bits > name##type; \
 	constexpr name##type name = name##type();
 

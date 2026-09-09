@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -16,13 +15,14 @@
 
 #include "concat_adaptor.h"
 #include "filter_adaptor.h"
+#include "make_range.h"
 #include "reverse_adaptor.h"
 
 struct non_empty_generator {
-	template<typename Func> void operator()(Func func) const { func(1); }
+	template<typename Func> constexpr void operator()(Func func) const noexcept { func(1); }
 };
 
-UNITTESTDEF(concat_void_generator_test) {
+TC_STATIC_UNIT_TEST_DEFINE(concat_void_generator_test) {
 	auto rng = tc::concat(
 		non_empty_generator(),
 		tc::single(5)
@@ -35,13 +35,13 @@ UNITTESTDEF(concat_void_generator_test) {
 	tc::for_each(tc::as_const(rng), PushBack);
 	tc::for_each(tc_move(rng), PushBack);
 
-	TEST_RANGE_EQUAL(vecn, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1, 5, 1, 5, 1, 5)));
+	TC_TEST_RANGE_EQUAL(vecn, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1, 5, 1, 5, 1, 5)));
 }
 
-UNITTESTDEF(concat_break_or_continue_generator_test) {
+TC_STATIC_UNIT_TEST_DEFINE(concat_break_or_continue_generator_test) {
 	auto rng = tc::concat(
 		tc::single(2),
-		tc::make_generator_range(tc::make_vector(tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1, 3)))),
+		tc::make_generator_range(tc::make<tc::vector>(tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1, 3)))),
 		tc::single(5)
 	);
 
@@ -52,19 +52,105 @@ UNITTESTDEF(concat_break_or_continue_generator_test) {
 	tc::for_each(tc::as_const(rng), PushBack);
 	tc::for_each(tc_move(rng), PushBack);
 
-	TEST_RANGE_EQUAL(vecn, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 2, 1, 2, 1, 2, 1)));
+	TC_TEST_RANGE_EQUAL(vecn, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 2, 1, 2, 1, 2, 1)));
 }
 
-UNITTESTDEF(concat_index_test) {
-	auto rng =
-		tc::concat(
-			tc_as_constexpr(tc::make_array(tc::aggregate_tag, 2, 3, 4)),
-			tc::single(1),
-			tc::single(5)
-		);
+TC_STATIC_UNIT_TEST_DEFINE(concat_tuple_test) {
+	auto const rng = tc::concat(tc::make_range(1, 2, 3), tc::empty_range(), tc::make_range('a'), tc::empty_range(), tc::make_range(4, 5));
+	static_assert(tc::tuple_range<decltype(rng)>);
+	STATICASSERTEQUAL(tc::constexpr_size<decltype(rng)>(), 6);
+	auto [a, b, c, d, e, f] = rng;
+	_ASSERTEQUAL(a, 1);
+	_ASSERTEQUAL(b, 2);
+	_ASSERTEQUAL(c, 3);
+	_ASSERTEQUAL(d, 'a');
+	_ASSERTEQUAL(e, 4);
+	_ASSERTEQUAL(f, 5);
+}
 
-	_ASSERTEQUAL(*tc::begin_next<tc::return_element_after>(rng, 4), 5);
-	_ASSERTEQUAL(*tc::end_prev<tc::return_element_after>(rng, 5), 2);
+namespace {
+	void concat_tuple_element_tests() noexcept {
+		using rng = decltype(tc::concat(
+			std::declval<std::array<int, 1>>(), std::declval<std::array<int, 1>&>(), std::declval<std::array<int, 1> const&>(), tc::transform(std::declval<std::array<int, 1>&>(), tc_fn(tc_move_always)),
+			std::declval<tc::tuple<int>>(), std::declval<tc::tuple<int&>>(), std::declval<tc::tuple<int const&>>(), std::declval<tc::tuple<int&&>>()
+		));
+		static_assert(tc::tuple_range<rng>);
+
+		// aggregated
+		static_assert(std::same_as<decltype(tc::at<0>(std::declval<rng&>())), int&>);
+		static_assert(std::same_as<decltype(tc::at<0>(std::declval<rng const&>())), int const&>);
+		static_assert(std::same_as<decltype(tc::at<0>(std::declval<rng&&>())), int&&>);
+		static_assert(std::same_as<decltype(tc::at<0>(std::declval<rng const&&>())), int const&&>);
+		static_assert(std::same_as<std::tuple_element_t<0, rng>, int>);
+		static_assert(std::same_as<std::tuple_element_t<0, rng const>, int const>);
+
+		// mutable lvalue
+		static_assert(std::same_as<decltype(tc::at<1>(std::declval<rng&>())), int&>);
+		static_assert(std::same_as<decltype(tc::at<1>(std::declval<rng const&>())), int&>);
+		static_assert(std::same_as<decltype(tc::at<1>(std::declval<rng&&>())), int&>);
+		static_assert(std::same_as<decltype(tc::at<1>(std::declval<rng const&&>())), int&>);
+		static_assert(std::same_as<std::tuple_element_t<1, rng>, int&>);
+		static_assert(std::same_as<std::tuple_element_t<1, rng const>, int&>);
+
+		// const lvalue
+		static_assert(std::same_as<decltype(tc::at<2>(std::declval<rng&>())), int const&>);
+		static_assert(std::same_as<decltype(tc::at<2>(std::declval<rng const&>())), int const&>);
+		static_assert(std::same_as<decltype(tc::at<2>(std::declval<rng&&>())), int const&>);
+		static_assert(std::same_as<decltype(tc::at<2>(std::declval<rng const&&>())), int const&>);
+		static_assert(std::same_as<std::tuple_element_t<2, rng>, int const&>);
+		static_assert(std::same_as<std::tuple_element_t<2, rng const>, int const&>);
+
+		// rvalue
+		static_assert(std::same_as<decltype(tc::at<3>(std::declval<rng&>())), int&&>);
+		static_assert(std::same_as<decltype(tc::at<3>(std::declval<rng const&>())), int&&>);
+		static_assert(std::same_as<decltype(tc::at<3>(std::declval<rng&&>())), int&&>);
+		static_assert(std::same_as<decltype(tc::at<3>(std::declval<rng const&&>())), int&&>);
+		static_assert(std::same_as<std::tuple_element_t<3, rng>, int&&>);
+		static_assert(std::same_as<std::tuple_element_t<3, rng const>, int&&>);
+
+		// aggregated tuple
+		static_assert(std::same_as<decltype(tc::at<4>(std::declval<rng&>())), int&>);
+		static_assert(std::same_as<decltype(tc::at<4>(std::declval<rng const&>())), int const&>);
+		static_assert(std::same_as<decltype(tc::at<4>(std::declval<rng&&>())), int&&>);
+		static_assert(std::same_as<decltype(tc::at<4>(std::declval<rng const&&>())), int const&&>);
+		static_assert(std::same_as<std::tuple_element_t<4, rng>, int>);
+		static_assert(std::same_as<std::tuple_element_t<4, rng const>, int const>);
+
+		// mutable lvalue in tuple
+		static_assert(std::same_as<decltype(tc::at<5>(std::declval<rng&>())), int&>);
+		static_assert(std::same_as<decltype(tc::at<5>(std::declval<rng const&>())), int&>);
+		static_assert(std::same_as<decltype(tc::at<5>(std::declval<rng&&>())), int&>);
+		static_assert(std::same_as<decltype(tc::at<5>(std::declval<rng const&&>())), int&>);
+		static_assert(std::same_as<std::tuple_element_t<5, rng>, int&>);
+		static_assert(std::same_as<std::tuple_element_t<5, rng const>, int&>);
+
+		// const lvalue in tuple
+		static_assert(std::same_as<decltype(tc::at<6>(std::declval<rng&>())), int const&>);
+		static_assert(std::same_as<decltype(tc::at<6>(std::declval<rng const&>())), int const&>);
+		static_assert(std::same_as<decltype(tc::at<6>(std::declval<rng&&>())), int const&>);
+		static_assert(std::same_as<decltype(tc::at<6>(std::declval<rng const&&>())), int const&>);
+		static_assert(std::same_as<std::tuple_element_t<6, rng>, int const&>);
+		static_assert(std::same_as<std::tuple_element_t<6, rng const>, int const&>);
+
+		// rvalue in tuple
+		static_assert(std::same_as<decltype(tc::at<7>(std::declval<rng&>())), int&>);
+		static_assert(std::same_as<decltype(tc::at<7>(std::declval<rng const&>())), int&>);
+		static_assert(std::same_as<decltype(tc::at<7>(std::declval<rng&&>())), int&&>);
+		static_assert(std::same_as<decltype(tc::at<7>(std::declval<rng const&&>())), int&&>);
+		static_assert(std::same_as<std::tuple_element_t<7, rng>, int&&>);
+		static_assert(std::same_as<std::tuple_element_t<7, rng const>, int&&>);
+	}
+}
+
+TC_STATIC_UNIT_TEST_DEFINE(concat_index_test) {
+	auto rng = tc::concat(
+		tc_as_constexpr(tc::make_array(tc::aggregate_tag, 2, 3, 4)),
+		tc::single(1),
+		tc::single(5)
+	);
+
+	_ASSERTEQUAL(tc::at(rng, 4), 5);
+	_ASSERTEQUAL(tc::reverse_at(rng, 4), 2);
 
 	auto it = tc::begin_next<tc::return_border>(rng, 2);
 	_ASSERTEQUAL(*(it + 2), 5);
@@ -86,14 +172,14 @@ UNITTESTDEF(concat_index_test) {
 				)),
 			[](int const i) noexcept { return i % 2 == 1; }
 		),
-		[&](int const i) noexcept { tc::cont_emplace_back(vecn, i); return 3 == i ? tc::break_ : tc::continue_; }
+		[&](int const i) noexcept { tc::cont_emplace_back(vecn, i); return tc::continue_if(3 != i); }
 	));
 
-	TEST_RANGE_EQUAL(vecn, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 5, 1, 3)));
-	TEST_RANGE_LENGTH(rng, 5);
+	TC_TEST_RANGE_EQUAL(vecn, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 5, 1, 3)));
+	TC_TEST_RANGE_LENGTH(rng, 5);
 }
 
-UNITTESTDEF(concat_with_empty_test) {
+TC_STATIC_UNIT_TEST_DEFINE(concat_with_empty_test) {
 	auto rng = tc::concat(
 		tc::make_empty_range<int>(),
 		tc::concat(
@@ -107,10 +193,10 @@ UNITTESTDEF(concat_with_empty_test) {
 	);
 
 	_ASSERTEQUAL(*tc::begin(rng), 1);
-	TEST_RANGE_LENGTH(rng, 4);
+	TC_TEST_RANGE_LENGTH(rng, 4);
 }
 
-UNITTESTDEF(concat_different_value_types_test) {
+TC_STATIC_UNIT_TEST_DEFINE(concat_different_value_types_test) {
 	struct S {
 		int m_i;
 	};
@@ -125,41 +211,41 @@ UNITTESTDEF(concat_different_value_types_test) {
 	struct SFunctor {
 		tc::vector<int> m_vec;
 
-		void operator()(int const i) & noexcept { tc::cont_emplace_back(m_vec, i); }
-		void operator()(S s) & noexcept { tc::cont_emplace_back(m_vec, s.m_i); }
+		constexpr void operator()(int const i) & noexcept { tc::cont_emplace_back(m_vec, i); }
+		constexpr void operator()(S s) & noexcept { tc::cont_emplace_back(m_vec, s.m_i); }
 	} functor;
 
 	tc::for_each(rng, std::ref(functor));
 
-	TEST_RANGE_EQUAL(functor.m_vec, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1, 2, 3, 4, 5)));
+	TC_TEST_RANGE_EQUAL(functor.m_vec, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1, 2, 3, 4, 5)));
 }
 
-UNITTESTDEF(concat_empty_test) {
+TC_STATIC_UNIT_TEST_DEFINE(concat_empty_test) {
 	auto rng = tc::concat(tc::make_empty_range<int>(), tc::make_empty_range<int>());
 	_ASSERTEQUAL(tc::begin(rng), tc::end(rng));
 }
 
-UNITTESTDEF(concat_shallow_const_test) {
+TC_STATIC_UNIT_TEST_DEFINE(concat_shallow_const_test) {
 	tc::vector<int> vecn{1};
 	auto const rng = tc::concat(vecn, vecn);
-	STATICASSERTSAME(decltype(*tc::begin(rng)), int&);
+	static_assert(std::same_as<decltype(*tc::begin(rng)), int&>);
 
 	*tc::begin(rng) = 2;
-	TEST_RANGE_EQUAL(rng, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 2, 2)));
+	TC_TEST_RANGE_EQUAL(rng, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 2, 2)));
 }
 
-UNITTESTDEF(concat_deep_const_test) {
+TC_STATIC_UNIT_TEST_DEFINE(concat_deep_const_test) {
 	auto const rng = tc::concat(tc::single(1), tc::single(2));
 
-	STATICASSERTSAME(decltype(*tc::begin(rng)), int const&);
+	static_assert(std::same_as<decltype(*tc::begin(rng)), int const&>);
 
 	_ASSERTEQUAL(*tc::begin(rng), 1);
 }
 
-UNITTESTDEF(ConcatAdvanceToEndIterator) {
+TC_STATIC_UNIT_TEST_DEFINE(ConcatAdvanceToEndIterator) {
 	{
 		tc::vector<int> vecn(1, 0);
-		void(tc::begin_next<tc::return_border>(tc::concat(vecn, vecn), tc::size(vecn) * 2));
+		tc::discard(tc::begin_next<tc::return_border>(tc::concat(vecn, vecn), tc::size(vecn) * 2));
 
 		auto rng = tc::concat(vecn,vecn);
 		auto it = tc::begin(rng);
@@ -182,7 +268,7 @@ UNITTESTDEF(ConcatAdvanceToEndIterator) {
 	it += 0;
 }
 
-UNITTESTDEF(concat_flattening) {
+TC_STATIC_UNIT_TEST_DEFINE(concat_flattening) {
 	tc::vector<int> vecn1{1,2,3};
 	tc::vector<int> vecn2{4,5};
 	tc::vector<int> vecn3{6,7,8};
@@ -191,9 +277,9 @@ UNITTESTDEF(concat_flattening) {
 	auto const rng = tc::concat(vecn1, tc::empty_range(), vecn2, tc::concat(tc::empty_range(), vecn3, tc::empty_range(), vecn4, tc::empty_range()));
 	_ASSERT(tc::equal(rng, vecnRhs));
 	auto const rng2 = tc::concat(vecn1, vecn2, vecn3, vecn4);
-	STATICASSERTSAME(decltype(rng), decltype(rng2));
-	STATICASSERTSAME(decltype(tc::concat(tc::empty_range(), tc::empty_range())), tc::empty_range);
-	STATICASSERTSAME(decltype(tc::concat(vecn1, tc::empty_range())), decltype((vecn1)));
+	static_assert(std::same_as<decltype(rng), decltype(rng2)>);
+	static_assert(std::same_as<decltype(tc::concat(tc::empty_range(), tc::empty_range())), tc::empty_range>);
+	static_assert(std::same_as<decltype(tc::concat(vecn1, tc::empty_range())), decltype((vecn1))>);
 }
 
 namespace
@@ -202,68 +288,60 @@ namespace
 
 	template<typename Derived>
 	struct forward_range_base : tc::range_iterator_from_index<Derived, int> {
-		using this_type = forward_range_base;
+		TC_DEFINE_THIS_TYPE;
 		int values[3] = { 0, 1, 2 };
-		static constexpr bool c_bHasStashingIndex=false;
-		STATIC_OVERRIDE(begin_index)() const -> int { return 0; }
-		STATIC_OVERRIDE(end_index)() const -> int { return 3; }
-		STATIC_OVERRIDE(increment_index)(int& i) const -> void { ++i; }
-		STATIC_OVERRIDE(dereference_index)(int i) -> int& { return values[i]; }
-		STATIC_OVERRIDE(dereference_index)(int i) const -> int const& { return values[i]; }
+		static consteval bool c_bHasStashingIndex() noexcept { return false; }
+		TC_STATIC_OVERRIDE(begin_index)() const -> int { return 0; }
+		TC_STATIC_OVERRIDE(end_index)() const -> int { return 3; }
+		TC_STATIC_OVERRIDE(increment_index)(int& i) const -> void { ++i; }
+		TC_STATIC_OVERRIDE(dereference_index)(int i) -> int& { return values[i]; }
+		TC_STATIC_OVERRIDE(dereference_index)(int i) const -> int const& { return values[i]; }
 	};
 
 	struct forward_range : forward_range_base<forward_range> {};
 
 	struct bidir_range : forward_range_base<bidir_range> {
 		using Derived = bidir_range;
-		using this_type = bidir_range;
-		STATIC_FINAL(decrement_index)(int& i) const -> void { --i; }
+		TC_DEFINE_THIS_TYPE;
+		TC_STATIC_FINAL(decrement_index)(int& i) const -> void { --i; }
 	};
 
-	[[maybe_unused]] void concat_iterator_auto_traversal_static_tests() {
+	[[maybe_unused]] void concat_iterator_auto_traversal_static_tests() noexcept {
 		// Any concatenation which includes a forward-traversal range should be forward-traversal
 		{
 			auto rng = tc::concat(forward_range(), forward_range());
-			auto it = tc::begin(rng);
-			static_assert(!tc::has_decrement_index<decltype(rng)>);
-			static_assert(!has_decrement_operator<decltype(it)>);
-			static_assert(std::is_same<typename boost::iterator_traversal<decltype(it)>::type, boost::iterators::forward_traversal_tag>::value);
+			static_assert(tc::forward_range<decltype(rng)>);
+			static_assert(!tc::bidirectional_range<decltype(rng)>);
 		}
 		{
 			auto rng = tc::concat(forward_range(), bidir_range());
-			auto it = tc::begin(rng);
-			static_assert(!tc::has_decrement_index<decltype(rng)>);
-			static_assert(!has_decrement_operator<decltype(it)>);
-			static_assert(std::is_same<typename boost::iterator_traversal<decltype(it)>::type, boost::iterators::forward_traversal_tag>::value);
+			static_assert(tc::forward_range<decltype(rng)>);
+			static_assert(!tc::bidirectional_range<decltype(rng)>);
 		}
 		{
 			auto rng = tc::concat(bidir_range(), forward_range());
-			auto it = tc::begin(rng);
-			static_assert(!tc::has_decrement_index<decltype(rng)>);
-			static_assert(!has_decrement_operator<decltype(it)>);
-			static_assert(std::is_same<typename boost::iterator_traversal<decltype(it)>::type, boost::iterators::forward_traversal_tag>::value);
+			static_assert(tc::forward_range<decltype(rng)>);
+			static_assert(!tc::bidirectional_range<decltype(rng)>);
 		}
 
 		// A concatenation of bidirectional ranges should be bidirectional
 		{
 			auto rng = tc::concat(bidir_range(), bidir_range());
-			auto it = tc::begin(rng);
-			static_assert(tc::has_decrement_index<decltype(rng)>);
-			static_assert(has_decrement_operator<decltype(it)>);
-			static_assert(std::is_same<typename boost::iterator_traversal<decltype(it)>::type, boost::iterators::bidirectional_traversal_tag>::value);
+			static_assert(tc::bidirectional_range<decltype(rng)>);
+			static_assert(!tc::random_access_range<decltype(rng)>);
 		}
 	}
 }
 
-STATICASSERTSAME(char, tc::range_value_t<decltype(tc::concat("abc", "def"))>);
-STATICASSERTSAME(char, tc::range_value_t<decltype(tc::concat("abc", tc::as_dec(10)))>);
-STATICASSERTSAME(char, tc::range_value_t<decltype(tc::concat(tc::as_dec(10), "abc", tc::string<char>("de")))>);
-STATICASSERTSAME(char, tc::range_value_t<decltype(tc::concat(tc::as_dec(10), "abc", tc::concat("xy", tc::as_dec(5)), tc::string<char>("de")))>);
-STATICASSERTSAME(int, tc::range_value_t<decltype(tc::transform(tc::concat("ab", tc_utf16("cd")), tc::fn_static_cast<int>()))>);
+static_assert(std::same_as<char, tc::range_value_t<decltype(tc::concat("abc", "def"))>>);
+static_assert(std::same_as<char, tc::range_value_t<decltype(tc::concat("abc", tc::as_dec(10)))>>);
+static_assert(std::same_as<char, tc::range_value_t<decltype(tc::concat(tc::as_dec(10), "abc", tc::string<char>("de")))>>);
+static_assert(std::same_as<char, tc::range_value_t<decltype(tc::concat(tc::as_dec(10), "abc", tc::concat("xy", tc::as_dec(5)), tc::string<char>("de")))>>);
+static_assert(std::same_as<int, tc::range_value_t<decltype(tc::transform(tc::concat("ab", tc_utf16("cd")), tc::fn_static_cast<int>()))>>);
 static_assert(!tc::has_range_value<decltype(tc::concat("xy", tc::as_dec(5), L"a"))>);
 static_assert(!tc::has_range_value<decltype(tc::concat("abc", tc::as_dec(10), tc::concat("xy", tc::as_dec(5), L"a"), tc::string<char>("de")))>);
 static_assert(tc::has_range_value<decltype(tc::concat(tc::as_dec(5), tc::as_dec(10)))>);
 static_assert(!tc::has_range_value<decltype(tc::transform(tc::concat("ab", tc_utf16("cd")), tc::fn_increment()))>);
-static_assert(tc::is_concat_range<decltype(tc::concat(tc::as_dec(5), "abc"))>::value);
-static_assert(tc::is_concat_range<decltype(tc::concat("abc", L"def"))>::value);
-static_assert(tc::is_concat_range<decltype(tc::concat("abc", tc::string<char>("def")))>::value);
+
+static_assert(tc::empty_type<decltype(tc::concat(tc::literal_range_of<1, 2, 3>, tc::empty_range(), tc::literal_range_of<'a', 'b', 'c'>))>);
+

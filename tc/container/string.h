@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -19,12 +18,14 @@ namespace tc {
 		template<typename Char>
 		struct char_traits_selector;
 
-		template<typename Char> requires tc::char_like<Char> && (!(std::is_same<Char, char>::value && std::is_signed<char>::value))
+		template<typename Char> requires tc::char_like<Char> && (!(std::same_as<Char, char> && tc::is_signed<char>::value))
 		struct char_traits_selector<Char> final {
+tc_disable_warnings_begin(((CLANG)(-Wdeprecated-declarations))) // llvm 16 / Xcode15 clang bug: https://github.com/llvm/llvm-project/issues/63736
 			using type = std::char_traits<Char>;
+tc_disable_warnings_end
 		};
 
-		template<typename Char> requires std::is_same<Char, char>::value && std::is_signed<char>::value
+		template<typename Char> requires std::same_as<Char, char> && tc::is_signed<char>::value
 		struct char_traits_selector<Char> final {
 			struct type final: std::char_traits<char> {
 				static constexpr bool lt(char_type lhs, char_type rhs) noexcept {
@@ -61,7 +62,7 @@ namespace tc {
 }
 
 #ifndef TC_PRIVATE // We don't want std::hash.
-template <typename Alloc> requires std::is_signed<char>::value
+template <typename Alloc> requires tc::is_signed<char>::value
 struct std::hash<std::basic_string<char, tc::char_traits<char>, Alloc>> {
 	auto operator()(std::basic_string<char, tc::char_traits<char>, Alloc> const& str) const& return_decltype_MAYTHROW(std::hash<std::string_view>{}(std::string_view(str.data(), str.size())))
 };

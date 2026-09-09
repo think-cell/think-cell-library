@@ -26,7 +26,7 @@ namespace boost { namespace spirit { namespace x3
 
 		template <typename Iterator, typename Context, typename RContext>
 		bool parse(
-			Iterator& first, Iterator const& last
+			Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, unused_type) const
 		{
 			Iterator save = first;
@@ -40,7 +40,7 @@ namespace boost { namespace spirit { namespace x3
 		template <typename Iterator, typename Context
 		  , typename RContext, typename Attribute>
 		bool parse(
-			Iterator& first, Iterator const& last
+			Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr) const
 		{
 			return detail::parse_sequence(*this, first, last, context, rcontext, attr
@@ -57,7 +57,7 @@ namespace boost { namespace spirit { namespace x3
 		return { left, right };
 	}
 
-	template <typename Left, typename Right>
+	template <spirit_parser Left, spirit_parser Right>
 	constexpr auto operator>(Left const& left, Right const& right)
 	{
 		return left >> expect[right];

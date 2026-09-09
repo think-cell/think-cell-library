@@ -10,13 +10,13 @@
 
 static bool nowarn_constexpr(bool x) { return x; }
 
-UNITTESTDEF(x3_test_to_utf8)
+TC_UNIT_TEST_DEFINE(x3_test_to_utf8)
 {
 	using boost::spirit::x3::to_utf8;
 	using namespace std::string_literals;
 
-	_ASSERT(tc::equal("\xED\x9F\xBF", to_utf8(0xD7FFul).c_str()));
-	_ASSERT(tc::equal("\xEE\x80\x80", to_utf8(0xE000ul).c_str()));
+	_ASSERT(tc::equal("\xED\x9F\xBF", to_utf8(0xD7FF).c_str()));
+	_ASSERT(tc::equal("\xEE\x80\x80", to_utf8(0xE000).c_str()));
 
 	if (nowarn_constexpr(sizeof(L"\u00FF") == 2))
 		_ASSERT(tc::equal("\xC3\xBF", to_utf8(L"\u00FF"[0]).c_str()));

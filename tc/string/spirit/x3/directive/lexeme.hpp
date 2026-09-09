@@ -29,7 +29,7 @@ namespace boost { namespace spirit { namespace x3
 		template <typename Iterator, typename Context
 		  , typename RContext, typename Attribute>
 		typename enable_if<has_skipper<Context>, bool>::type
-		parse(Iterator& first, Iterator const& last
+		parse(Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr) const
 		{
 			x3::skip_over(first, last, context);
@@ -50,7 +50,7 @@ namespace boost { namespace spirit { namespace x3
 		template <typename Iterator, typename Context
 		  , typename RContext, typename Attribute>
 		typename disable_if<has_skipper<Context>, bool>::type
-		parse(Iterator& first, Iterator const& last
+		parse(Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr) const
 		{
 			//  no need to pre-skip if skipper is unused
@@ -72,7 +72,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 	};
 
-	constexpr auto lexeme = lexeme_gen{};
+	inline constexpr auto lexeme = lexeme_gen{};
 }}}
 
 #endif

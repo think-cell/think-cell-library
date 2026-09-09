@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -23,8 +22,8 @@ namespace tc {
 	template <std::integral T, std::integral U>
 		requires (!std::same_as<T, U>)
 	constexpr bool safe_comparison<T, U>
-		= !tc::char_type<T> && !tc::char_type<U>
-		&& std::is_signed<T>::value == std::is_signed<U>::value;
+		= !tc::actual_char<T> && !tc::actual_char<U>
+		&& tc::is_signed<T>::value == tc::is_signed<U>::value;
 
 	template <typename T, typename U>
 	concept safely_equality_comparable_with = std::equality_comparable_with<T, U> && safe_comparison<tc::decay_t<T>, tc::decay_t<U>>;

@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -74,38 +73,40 @@ namespace tc {
 	using repeat_integer_sequence = typename repeat_integer_sequence_impl::repeat_integer_sequence<Counts, Sequence>::type;
 
 	//////////////////////////////////////////////////////////////////////////
-	// is_contiguous_integer_sequence
+	// contiguous_integer_sequence
 
 	namespace is_contiguous_integer_sequence_impl {
 		template<typename TIndex, TIndex IFirst, TIndex... Is>
-		constexpr std::is_same<std::integer_sequence<TIndex, IFirst, Is...>, tc::make_integer_sequence<TIndex, IFirst, IFirst + sizeof...(Is) + 1>> is_contiguous_integer_sequence(std::integer_sequence<TIndex, IFirst, Is...>);
+		consteval std::is_same<std::integer_sequence<TIndex, IFirst, Is...>, tc::make_integer_sequence<TIndex, IFirst, IFirst + sizeof...(Is) + 1>> is_contiguous_integer_sequence(std::integer_sequence<TIndex, IFirst, Is...>);
 
 		template<typename TIndex>
-		constexpr tc::constant<true> is_contiguous_integer_sequence(std::integer_sequence<TIndex>);
+		consteval tc::constant<true> is_contiguous_integer_sequence(std::integer_sequence<TIndex>);
 
-		constexpr tc::constant<false> is_contiguous_integer_sequence(...);
+		consteval tc::constant<false> is_contiguous_integer_sequence(...);
 	}
 
 	template<typename IntSequence>
-	using is_contiguous_integer_sequence = decltype(is_contiguous_integer_sequence_impl::is_contiguous_integer_sequence(std::declval<IntSequence>()));
+	concept contiguous_integer_sequence = decltype(is_contiguous_integer_sequence_impl::is_contiguous_integer_sequence(std::declval<IntSequence>()))::value;
 
 	//////////////////////////////////////////////////////////////////////////
 	// select_nth
 
-	template <std::size_t N>
-	constexpr void select_nth() noexcept {
-		static_assert(tc::dependent_false<tc::constant<N>>::value, "index out of range");
+#ifdef __cpp_pack_indexing
+	template<std::size_t N>
+	[[nodiscard]] TC_DEBUGINLINE constexpr auto&& select_nth(auto&&... args) noexcept requires(N < sizeof...(args)) {
+		return tc_move_if_owned(args...[N]);
 	}
-	template <std::size_t N>
-	[[nodiscard]] constexpr decltype(auto) select_nth(auto&& a0, auto&&... args) noexcept {
+#else
+	template<std::size_t N>
+	[[nodiscard]] TC_DEBUGINLINE constexpr auto&& select_nth(auto&& a0, auto&&... args) noexcept requires(N < 1 + sizeof...(args)) {
 		if constexpr (0 == N) {
 			return tc_move_if_owned(a0);
 		} else {
 			return tc::select_nth<N - 1>(tc_move_if_owned(args)...);
 		}
 	}
-	template <std::size_t N>
-	[[nodiscard]] constexpr decltype(auto) select_nth(auto&& a0, auto&& a1, auto&&... args) noexcept {
+	template<std::size_t N>
+	[[nodiscard]] TC_DEBUGINLINE constexpr auto&& select_nth(auto&& a0, auto&& a1, auto&&... args) noexcept requires(N < 2 + sizeof...(args)) {
 		if constexpr (0 == N) {
 			return tc_move_if_owned(a0);
 		} else if constexpr (1 == N) {
@@ -114,8 +115,8 @@ namespace tc {
 			return tc::select_nth<N - 2>(tc_move_if_owned(args)...);
 		}
 	}
-	template <std::size_t N>
-	[[nodiscard]] constexpr decltype(auto) select_nth(auto&& a0, auto&& a1, auto&& a2, auto&&... args) noexcept {
+	template<std::size_t N>
+	[[nodiscard]] TC_DEBUGINLINE constexpr auto&& select_nth(auto&& a0, auto&& a1, auto&& a2, auto&&... args) noexcept requires(N < 3 + sizeof...(args)) {
 		if constexpr (0 == N) {
 			return tc_move_if_owned(a0);
 		} else if constexpr (1 == N) {
@@ -126,8 +127,8 @@ namespace tc {
 			return tc::select_nth<N - 3>(tc_move_if_owned(args)...);
 		}
 	}
-	template <std::size_t N>
-	[[nodiscard]] constexpr decltype(auto) select_nth(auto&& a0, auto&& a1, auto&& a2, auto&& a3, auto&&... args) noexcept {
+	template<std::size_t N>
+	[[nodiscard]] TC_DEBUGINLINE constexpr auto&& select_nth(auto&& a0, auto&& a1, auto&& a2, auto&& a3, auto&&... args) noexcept requires(N < 4 + sizeof...(args)) {
 		if constexpr (0 == N) {
 			return tc_move_if_owned(a0);
 		} else if constexpr (1 == N) {
@@ -140,85 +141,16 @@ namespace tc {
 			return tc::select_nth<N - 4>(tc_move_if_owned(args)...);
 		}
 	}
+#endif
 
 	//////////////////////////////////////////////////////////////////////////
 	// forward_like
 
 	template<typename Cvref, typename T>
-	[[nodiscard]] constexpr decltype(auto) forward_like(T& t) noexcept {
+	[[nodiscard]] TC_DEBUGINLINE constexpr decltype(auto) forward_like(T& t) noexcept {
 		return static_cast<tc::apply_cvref_t<T, Cvref>&&>(t);
 	}
 
-	//////////////////////////////////////////////////////////////////////////
-	// tuple_like
-
-	template<typename Tuple>
-	concept tuple_like = tc::actual_integer<decltype(std::tuple_size<tc::remove_ref_temporary_t<Tuple>>::value)>;
-}
-
-//////////////////////////////////////////////////////////////////////////
-// get
-
-namespace tc_get_impl_adl { // Outside tc namespace to avoid finding tc::get leading to infinite recursion.
-#ifdef __GNUC__
-	// TODO: GCC 13.1 still crashes without the workaround, 13.2 compiles
-	template<typename T> void get() = delete;
-	template<std::size_t I> void get() = delete;
-#endif
-	template<typename T>
-	constexpr decltype(auto) get_impl(auto&& tpl) noexcept {
-		return /*adl*/get<T>(tc_move_if_owned(tpl));
-	}
-
-	template<std::size_t I>
-	constexpr decltype(auto) get_impl(auto&& tpl) noexcept {
-		return /*adl*/get<I>(tc_move_if_owned(tpl));
-	}
-}
-
-namespace tc_get_impl {
-	template <typename T>
-	[[nodiscard]] constexpr decltype(auto) get(auto&& tpl) noexcept {
-		return tc_get_impl_adl::get_impl<T>(tc_move_if_owned(tpl));
-	}
-
-	template <std::size_t I>
-	[[nodiscard]] constexpr decltype(auto) get(auto&& tpl) noexcept {
-		return tc_get_impl_adl::get_impl<I>(tc_move_if_owned(tpl));
-	}
-
-	template<typename T, typename Src> requires std::same_as<T, std::remove_cvref_t<Src>>
-	[[nodiscard]] constexpr decltype(auto) get(Src&& src) noexcept {
-		return tc_move_if_owned(src);
-	}
-}
-
-namespace tc {
-	// Introduces a tc::get in a way that is invisible to ADL.
-	using namespace tc_get_impl;
-
-	namespace temporary_adl {
-		template <typename T, typename Tuple, unsigned Lifetime>
-		constexpr decltype(auto) get(temporary<Tuple, Lifetime> tpl) noexcept {
-			if constexpr (std::is_reference<T>::value) {
-				return tc::get<T>(tc_unwrap_temporary(tc_move(tpl)));
-			} else {
-				return tc_rewrap_temporary(TC_FWD(tc::temporary<Tuple, Lifetime>), tc::get<T>(tc_unwrap_temporary(tc_move(tpl))));
-			}
-		}
-
-		template <std::size_t I, typename Tuple, unsigned Lifetime>
-		constexpr decltype(auto) get(temporary<Tuple, Lifetime> tpl) noexcept {
-			if constexpr (std::is_reference<std::tuple_element_t<I, Tuple>>::value) {
-				return tc::get<I>(tc_unwrap_temporary(tc_move(tpl)));
-			} else {
-				return tc_rewrap_temporary(TC_FWD(tc::temporary<Tuple&&, Lifetime>), tc::get<I>(tc_unwrap_temporary(tc_move(tpl))));
-			}
-		}
-	}
-}
-
-namespace tc {
 	namespace no_adl {
 		struct deduce_tag;
 	}
@@ -235,7 +167,7 @@ namespace tc_swap_impl
 	using std::swap;
 
 	template<typename T>
-	constexpr void swap_impl(T&& a, T&& b) return_MAYTHROW(
+	TC_DEBUGINLINE constexpr void swap_impl(T&& a, T&& b) return_MAYTHROW(
 		swap(tc_move_if_owned(a), tc_move_if_owned(b))
 	)
 
@@ -245,7 +177,7 @@ namespace tc_swap_impl
 		// std::swap is chosen because it is more specialized.
 		// T1 and T2 still have to be the same type because swap_impl takes two parameters with the same type.
 		template<typename T1, typename T2>
-		constexpr void swap(T1&& a, T2&& b) return_MAYTHROW(
+		TC_DEBUGINLINE constexpr void swap(T1&& a, T2&& b) return_MAYTHROW(
 			swap_impl(tc_move_if_owned(a), tc_move_if_owned(b))
 		)
 	}
@@ -257,83 +189,43 @@ namespace tc
 	using tc_swap_impl::named_swap::swap;
 }
 
-//////////////////////////////////////////////////////////////////////////
-// tc_as_constexpr
-
-namespace tc::as_constexpr_no_adl {
-	namespace {
-		template<typename TInit>
-		struct SValueHolder final {
-#ifndef __clang__
-			static constexpr auto value = TInit::value();
-#else
-			static constexpr auto value = TInit::value()();
-#endif
-		};
+namespace tc {
+	[[nodiscard]] consteval auto as_consteval(auto t) noexcept {
+		return t;
 	}
 }
 
-#if defined(__clang__) // https://bugs.llvm.org/show_bug.cgi?id=32766
-#define tc_as_constexpr(...) \
-	([]() constexpr noexcept -> auto const& { \
-		struct SConstexprInit final { \
-			static constexpr auto value() noexcept { return []() constexpr noexcept { return __VA_ARGS__; }; } \
-		}; \
-		return tc::as_constexpr_no_adl::SValueHolder<SConstexprInit>::value; \
-	}())
-#else
-#define tc_as_constexpr(...) \
-	([]() constexpr noexcept -> auto const& { \
-		struct SConstexprInit final { \
-			static constexpr auto value() noexcept { return __VA_ARGS__; } \
-		}; \
-		return tc::as_constexpr_no_adl::SValueHolder<SConstexprInit>::value; \
-	}())
-#endif
-
-#ifdef MSVC_WORKAROUND
-namespace tc::static_auto_constexpr_no_adl {
-	template<typename Func>
+#if __cpp_constexpr < 202211L
+namespace tc::as_constexpr_no_adl {
+	template<typename TInit>
 	struct SValueHolder final {
-		static constexpr auto value=Func{};
-	};
-
-	struct assigner_t final: tc::nonmovable {
-		template<typename Func>
-		constexpr auto const& operator=(Func) && noexcept {
-			return SValueHolder<Func>::value;
-		}
+		static auto constexpr value = TInit::value();
 	};
 }
 
-// Workaround MSVC code generation bug since 19.34: https://developercommunity.visualstudio.com/t/code-generation-bug-on-static-variable-i/10541326
-// We use static constexpr local variables for optimization purpose. They are initialized at compile time and will not be copied onto stack during runtime.
-// But they may or may not have multiple instantiations.
-#define tc_static_auto_constexpr(var, ...) constexpr auto const& var = tc_as_constexpr(__VA_ARGS__)
-#define tc_static_auto_constexpr_lambda(f) constexpr auto const& f = tc::static_auto_constexpr_no_adl::assigner_t{} // We can step into lambdas during debugging
-// A lambda expression can use a variable without capturing it if the variable is a reference that has been initialized with a constant expression.
-// MSVC sometimes cannot use constexpr variable/reference in lambdas at all even with explicit capture.
-// In such cases we have to use const reference and capture (which is not needed by standard).
-#define tc_static_auto_constexpr_capture(var, ...) auto const& var = tc_as_constexpr(__VA_ARGS__)
-#define tc_static_auto_constexpr_lambda_capture(f) auto const& f = tc::static_auto_constexpr_no_adl::assigner_t{} // We can step into lambdas during debugging
-#define IF_MSVC_STATIC_WORKAROUND(...) __VA_ARGS__ // unnecessary capture of const reference of static constexpr values needed by MSVC
-#define tc_static_auto_constexpr_litstr(var, ...) constexpr decltype(auto) var = __VA_ARGS__;
-#define tc_static_auto_constexpr_litstr_capture(var, ...) decltype(auto) var = __VA_ARGS__;
+#define tc_as_constexpr(...) \
+	([]() noexcept -> auto const& { \
+		struct SConstexprInit final { \
+			static consteval auto value() noexcept { return __VA_ARGS__; } \
+		}; \
+		return tc::as_constexpr_no_adl::SValueHolder<SConstexprInit>::value; \
+	}())
 #else
-#define tc_static_auto_constexpr(var, ...) static auto constexpr var = __VA_ARGS__
-#define tc_static_auto_constexpr_lambda(f) static auto constexpr f
-#define tc_static_auto_constexpr_capture(var, ...) tc_static_auto_constexpr(TC_FWD(var), TC_FWD(__VA_ARGS__))
-#define tc_static_auto_constexpr_lambda_capture(f) tc_static_auto_constexpr_lambda(TC_FWD(f))
-#define IF_MSVC_STATIC_WORKAROUND(...)
-#define tc_static_auto_constexpr_litstr(var, ...) static constexpr decltype(auto) var = __VA_ARGS__;
-#define tc_static_auto_constexpr_litstr_capture(var, ...) tc_static_auto_constexpr_litstr(TC_FWD(var), TC_FWD(__VA_ARGS__))
+#define tc_as_constexpr(...) \
+	([]() TC_CLANG_WORKAROUND_CONSTEVAL noexcept -> auto const& { \
+		static auto constexpr value = __VA_ARGS__; \
+		return value; \
+	}())
 #endif
+
+#define tc_define_str_literal(var, str) \
+	decltype(auto) constexpr var = str; // decltype(var) -> Char const (&)[N]; not using Char const constexpr var[] = str because string pooling won't work for this copy.
 
 namespace tc {
 	// Pass cheaply-copied types by value and others by reference to const.
 	template<typename T>
 	using in_arg_opt_t = std::conditional_t<
-		sizeof(std::remove_cvref_t<T>) <= sizeof(void*) * 2 && std::is_trivially_constructible<std::remove_cvref_t<T>, T&&>::value,
+		requires { requires sizeof(std::remove_cvref_t<T>) <= sizeof(void*) * 2 && std::is_trivially_constructible<std::remove_cvref_t<T>, T&&>::value; },
 		std::remove_cvref_t<T>,
 		std::conditional_t<
 			std::is_lvalue_reference<T>::value,
@@ -352,27 +244,46 @@ namespace tc {
 		struct make_lazy /*not final*/ : Func {
 			static_assert(tc::decayed<Func>);
 
-			constexpr make_lazy() noexcept = default;
-			constexpr explicit make_lazy(Func func) noexcept : Func(tc_move(func)) {}
+			constexpr make_lazy() = default;
+			TC_DEBUGINLINE constexpr explicit make_lazy(Func func) noexcept : Func(tc_move(func)) {}
 
-			constexpr operator decltype(std::declval<Func const&>()())() const&& MAYTHROW {
+			TC_DEBUGINLINE constexpr operator decltype(std::declval<Func const&>()())() const&& noexcept(noexcept(std::declval<Func const&>()())) { // return_MAYTHROW doesn't compile with VS17.13.
 				return (*this)();
 			}
 		};
 	}
 	using make_lazy_adl::make_lazy;
+
+	namespace lazy_detail {
+		template<bool bReference, typename T>
+		TC_DEBUGINLINE decltype(auto) lvalue_or_decay(T&& t) noexcept {
+			if constexpr (bReference) {
+				return tc::lvalue_or_decay(tc_move_if_owned(t));
+			}
+		}
+	}
 }
 
-#ifndef __clang__ // TODO: try MSVC after 19.31
+#if 1
 	// lazy rvalues are returned by value - avoid decltype on __VA_ARGS__, because expression usually contains lambdas
 	#define tc_lazy( ... ) tc::make_lazy([&](auto&&...) MAYTHROW -> decltype(auto) { return tc::lvalue_or_decay(__VA_ARGS__); })
 	// tc_lazy_prvalue allows copy elision
-	#define tc_lazy_prvalue( ... ) tc::make_lazy([&](auto&&...) MAYTHROW { return __VA_ARGS__; })
-#else
+	#define tc_lazy_prvalue( ... ) tc::make_lazy([&](auto&&...) MAYTHROW { \
+		static_assert(requires { tc::discard(__VA_ARGS__); }); /*verify __VA_ARGS__ is single argument*/ \
+		return __VA_ARGS__; \
+	})
+	#define tc_lazy_noexcept( ... ) tc::make_lazy([&](auto&&...) noexcept -> decltype(auto) { static_assert(noexcept(tc::lvalue_or_decay(__VA_ARGS__))); return tc::lvalue_or_decay(__VA_ARGS__); })
+	#define tc_lazy_NOEXCEPT( ... ) tc::make_lazy([&](auto&&...) noexcept -> decltype(auto) { return NOEXCEPT(tc::lvalue_or_decay(__VA_ARGS__)); })
+#else // TODO: MSVC19.40, Xcode16 and gcc13 all have trouble with this implementation
+	// MSVC bug since VS17.6: https://developercommunity.visualstudio.com/t/regression-lambda-evaluation-in-uneval/10782170
+	// clang bug since clang15: https://github.com/llvm/llvm-project/issues/114755
+	// gcc bug if used with tc_as_constexpr: https://gcc.gnu.org/bugzilla/show_bug.cgi?id=101911
 	#define tc_lazy( ... ) tc::make_lazy([&](auto&&...) MAYTHROW -> decltype(auto) { \
 		if constexpr (std::is_reference<decltype((__VA_ARGS__))>::value) { \
-			return tc::lvalue_or_decay(__VA_ARGS__); \
+			/* If __VA_ARGS__ is a nonmovable prvalue, calling tc::lvalue_or_decay(__VA_ARGS__) directly is not allowed even if the block is discarded. */ \
+			return tc::lazy_detail::lvalue_or_decay<std::is_reference<decltype((__VA_ARGS__))>::value>(__VA_ARGS__); \
 		} else { \
+			static_assert(requires { tc::discard(__VA_ARGS__); }); /*verify __VA_ARGS__ is single argument*/ \
 			return __VA_ARGS__; \
 		} \
 	})
@@ -387,8 +298,19 @@ namespace tc {
 		struct unused final {
 			constexpr unused() noexcept = default;
 			template<typename T>
-			constexpr unused(T const&) noexcept {}
+			TC_DEBUGINLINE constexpr unused(T const&) noexcept {}
 		};
 	}
 	using no_adl::unused;
+
+	 // TODO C++23 replace by std::abs(...) when it becomes constexpr
+
+	template<typename T>
+	constexpr T constexpr_abs(T t) noexcept {
+		if( 0 <= t ) {
+			return t;
+		} else {
+			return -t;
+		}
+	}
 }

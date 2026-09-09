@@ -326,7 +326,7 @@ void tests()
 	}
 }
 
-UNITTESTDEF(x3_test_tst)
+TC_UNIT_TEST_DEFINE(x3_test_tst)
 {
 	using boost::spirit::x3::tst;
 	using boost::spirit::x3::tst_map;

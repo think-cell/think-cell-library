@@ -16,7 +16,7 @@
 
 using namespace spirit_test;
 
-UNITTESTDEF(x3_test_list)
+TC_UNIT_TEST_DEFINE(x3_test_list)
 {
 	using namespace boost::spirit::x3::ascii;
 	using boost::spirit::x3::lit;

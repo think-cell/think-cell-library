@@ -14,7 +14,7 @@
 #include <string>
 #include <iostream>
 
-UNITTESTDEF(x3_test_expect)
+TC_UNIT_TEST_DEFINE(x3_test_expect)
 {
 	using namespace boost::spirit;
 	using namespace boost::spirit::x3::ascii;
@@ -66,10 +66,8 @@ UNITTESTDEF(x3_test_expect)
 		_ASSERT((!test("ay:a", char_ > char_('x') >> lit(':') > lit('a'))));
 	}
 
-#if defined(BOOST_CLANG)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Woverloaded-shift-op-parentheses"
-#endif
+tc_disable_warnings_begin(((CLANG)(-Woverloaded-shift-op-parentheses)))
+
 	{ // Test that attributes with > (sequences) work just like >> (sequences)
 
 		using boost::fusion::vector;
@@ -109,9 +107,7 @@ UNITTESTDEF(x3_test_expect)
 			_ASSERT(strAttr == "azaaz");
 		}
 	}
-#if defined(BOOST_CLANG)
-#pragma clang diagnostic pop
-#endif
+tc_disable_warnings_end
 
 	{
 		_ASSERT((test(" a a", char_ > char_, space)));

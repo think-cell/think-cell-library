@@ -70,7 +70,7 @@ struct on_success_advance_iterator_byval
 	}
 };
 
-UNITTESTDEF(x3_test_rule4)
+TC_UNIT_TEST_DEFINE(x3_test_rule4)
 {
 	using spirit_test::test_attr;
 	using spirit_test::test;

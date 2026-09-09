@@ -11,7 +11,7 @@
 #include <climits>
 #include <cstring>
 
-UNITTESTDEF(x3_test_uint_radix)
+TC_UNIT_TEST_DEFINE(x3_test_uint_radix)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;

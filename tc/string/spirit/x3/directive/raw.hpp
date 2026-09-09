@@ -11,7 +11,8 @@
 #include "../core/parser.hpp"
 #include "../support/traits/move_to.hpp"
 #include "../support/traits/pseudo_attribute.hpp"
-#include <boost/range/iterator_range_core.hpp>
+
+#include "../../../../range/subrange.h"
 
 namespace boost { namespace spirit { namespace x3
 {
@@ -33,7 +34,7 @@ namespace boost { namespace spirit { namespace x3
 
 		template <typename Iterator, typename Context
 			, typename RContext, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr) const
 		{
 			x3::skip_over(first, last, context);
@@ -48,7 +49,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 
 		template <typename Iterator, typename Context, typename RContext>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, unused_type) const
 		{
 			return this->subject.parse(first, last, context, rcontext, unused);
@@ -65,7 +66,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 	};
 
-	constexpr auto raw = raw_gen{};
+	inline constexpr auto raw = raw_gen{};
 
 	namespace traits
 	{
@@ -73,11 +74,11 @@ namespace boost { namespace spirit { namespace x3
 		struct pseudo_attribute<Context, raw_attribute_type, Iterator>
 		{
 			using attribute_type = raw_attribute_type;
-			using type = boost::iterator_range<Iterator>;
+			using type = tc::slice_t<Iterator, Iterator>;
 
 			static type call(Iterator& first, Iterator const& last, attribute_type)
 			{
-				return { first, last };
+				return tc::slice(first, last);
 			}
 		};
 	}

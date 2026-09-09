@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -9,7 +8,8 @@
 #pragma once
 
 #include "assert_defs.h"
-#include "explicit_cast_fwd.h"
+#include "make_fwd.h"
+#include "enum.h"
 
 #include <algorithm>
 #include <typeinfo>
@@ -18,86 +18,188 @@ namespace tc {
 	template<typename T >
 	constexpr void assert_most_derived(T const& t) noexcept {
 		if constexpr( !std::is_final<T>::value && std::is_polymorphic<T>::value ) { // The runtime check is not necessary if T is final, and not available if T is not polymorphic.
-			if( !std::is_constant_evaluated() ) { // type_info::operator== is not constexpr
+			if !consteval { // type_info::operator== is not constexpr
 				_ASSERTEQUAL(typeid(t), typeid(T));
 			}
 		}
 	}
 
 	template< typename T >
-	constexpr void dtor_static( T & t ) noexcept { // can call dtor on const&, but does not seem sensible
+	constexpr void destroy_static( T & t ) noexcept { // can call dtor on const&, but does not seem sensible
 #ifdef _MSC_VER // Cannot call destructor on uninitialized int during constant evaluation in MSVC.
 		if constexpr( !std::is_trivially_destructible<T>::value )
 #endif
 		{
 			t.T::~T(); // Intentionally ignore dynamic type of T.
 		}
-#if defined(_DEBUG) && defined(TC_PRIVATE)
-		if( !std::is_constant_evaluated() ) {
+#if defined(TC_DEBUG) && defined(TC_PRIVATE)
+		if !consteval {
 			tc::fill_with_dead_pattern(t);
 		}
 #endif
 	}
 
-	template <typename T, typename... Args> requires (0==sizeof...(Args) && std::is_trivially_default_constructible<T>::value/*value initialization*/) || tc::safely_constructible_from<T, Args&&...>
-	constexpr void ctor(T& t, Args&&... args) noexcept(std::is_nothrow_constructible<T, Args&&...>::value) {
-MODIFY_WARNINGS_BEGIN(((disable)(4244))) // double to float is tc::safely_constructible_from but triggers warning/error 4244 with std::construct_at.
+	template <typename T, typename... Args> requires tc::safely_constructible_from<T, Args&&...>
+	constexpr void construct(T& t, Args&&... args) noexcept(tc::nothrow_constructible_from<T, Args&&...>) {
+tc_disable_warnings_begin(((MSVC)(4244))) // double to float is tc::safely_constructible_from but triggers warning/error 4244 with std::construct_at.
 		std::construct_at(std::addressof(t), tc_move_if_owned(args)...);
-MODIFY_WARNINGS_END
+tc_disable_warnings_end
 	}
 
-	template <typename T, typename... Args> requires (!((0==sizeof...(Args) && std::is_trivially_default_constructible<T>::value/*value initialization*/) || tc::safely_constructible_from<T, Args&&...>)) && tc::explicit_castable_from<T, Args&&...>
-	constexpr void ctor(T& t, Args&&... args) noexcept(noexcept(tc::explicit_cast<T>(std::declval<Args>()...))) {
-		if constexpr( std::is_move_constructible<T>::value ) {
-			if( std::is_constant_evaluated() ) {
-				tc::ctor(t, tc::explicit_cast<T>(tc_move_if_owned(args)...));
-				return;
-			}
-		}
-		// :: ensures that non-class scope operator new is used.
-		// cast to void* ensures that built-in placement new is used  (18.6.1.3).
-		// not using std::construct_at to guarantee copy elision.
-		::new (static_cast<void*>(std::addressof(t))) T(tc::explicit_cast<T>(tc_move_if_owned(args)...)); 
+	template <typename T, typename... Args> requires (!tc::safely_constructible_from<T, Args&&...>) && tc::makeable_from<T, Args&&...>
+	constexpr void construct(T& t, Args&&... args) noexcept(noexcept(tc::make<T>(std::declval<Args>()...))) {
+		std::construct_at(std::addressof(t), tc::lazy_make<T>(tc_move_if_owned(args)...));
 	}
 
-	namespace renew_detail {
-		template <typename T, typename... Args>
-		constexpr void renew(T& t, Args&&... args) noexcept(
-			// If t is not guaranteed default constructed in case tc::ctor throws, call std::terminate.
-			noexcept(tc::ctor(t, std::declval<Args>()...)) || !std::is_trivially_default_constructible<T>::value
-		) {
-			tc::assert_most_derived(t);
-			tc::dtor_static(t);
-			tc::ctor(t, tc_move_if_owned(args)...);
-		}
+	template<typename T> requires std::is_trivially_default_constructible<T>::value
+	constexpr void construct_value(T& t) noexcept {
+		std::construct_at(std::addressof(t));
 	}
+
+	template<typename T, typename... Args>
+	constexpr auto construct_value(T& t, Args&&... args) return_decltype_MAYTHROW(
+		tc::construct(t, tc_move_if_owned(args)...)
+	)
 
 	template< typename T >
 	void renew_default(T& t) noexcept {
 		static_assert( std::is_nothrow_default_constructible<T>::value );
 		tc::assert_most_derived(t);
-		tc::dtor_static(t);
+		tc::destroy_static(t);
 		::new (static_cast<void*>(std::addressof(t))) T; // :: ensures that non-class scope operator new is used, cast to void* ensures that built-in placement new is used  (18.6.1.3)
 	}
 
-	template< typename T > // renew_value with non-empty argument list is useful in generic code
-	constexpr void renew_value(T& t) return_MAYTHROW(
-		renew_detail::renew(t)
-	)
+	template< typename T >
+	TC_DEBUGINLINE constexpr void renew_value(T& t) noexcept {
+		tc::assert_most_derived(t);
+		tc::destroy_static(t);
+		NOEXCEPT(tc::construct_value(t));
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// tc::renew: reconstruct an object, and do not expect any exception during reconstruction.
+	//   - TC_ASSIGN_BY_RENEW implementation
+	//   - rebind a reference like object, e.g. std::tuple<T&>
 
 	template< typename T, typename... Args >
-	constexpr void renew(T& t, Args&&... args) noexcept(noexcept(renew_detail::renew(t, tc_move_if_owned(args)...)))	{
+	TC_DEBUGINLINE constexpr void renew(T& t, Args&&... args) noexcept {
 		static_assert(!std::is_trivially_default_constructible<T>::value || 0 < sizeof...(Args), "You must decide between renew_default and renew_value!");
-		renew_detail::renew(t, tc_move_if_owned(args)...);
+		tc::assert_most_derived(t);
+		tc::destroy_static(t);
+		NOEXCEPT(tc::construct(t, tc_move_if_owned(args)...));
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// tc::assign: efficient assignment with priority: 0.customization 1.assignment operator 2.noexcept dtor-ctor. MAYTHROW from 0/1
+	// tc::assign_NOEXCEPT: NOEXCEPT efficient assignment with priority: 0.customization 1.assignment operator 2.dtor-ctor. noexcept
+	// tc::assign_THROW: generic assignment with priority: 0.customization 1.assignment operator 2.noexcept dtor-ctor 3.move assign from tc::make. MAYTHROW from 0/1/3
+
+	namespace assign_adl {
+		TC_DEFINE_ADL_TAG_TYPE(adl_tag)
+	}
+
+	namespace assign_detail {
+		TC_DEFINE_ENUM(EAssign, eassign, (EFFICIENT)(EFFICIENTNOEXCEPT)(GENERIC))
+		TC_DEFINE_ENUM(EOverload, eoverload, (CUSTOMIZATION)(ASSIGNOPERATOR)(DTORCTOR)(ASSIGNMAKE)(NONE))
+
+		TC_SELECT_OVERLOAD(((EAssign)(c_eassign))((typename)(Lhs))((typename)(...)(Rhs)),
+			((0, eoverloadCUSTOMIZATION, requires { assign_impl(tc::assign_adl::adl_tag, std::declval<Lhs&>(), std::declval<Rhs>()...); }))
+			((1, eoverloadASSIGNOPERATOR, tc::safely_assignable_from<Lhs&, tc::mp_only<boost::mp11::mp_list<Rhs&&...>>>))
+			((2, eoverloadDTORCTOR,
+				requires { tc::construct(std::declval<Lhs&>(), std::declval<Rhs>()...); } &&
+				(
+					eassignEFFICIENTNOEXCEPT==c_eassign ||
+					std::is_nothrow_destructible<std::remove_reference_t<Lhs>>::value && noexcept(tc::construct(std::declval<Lhs&>(), std::declval<Rhs>()...))
+				)
+			))
+			((3, eoverloadASSIGNMAKE,
+				(eassignGENERIC==c_eassign) &&
+				tc::makeable_from<tc::decay_t<Lhs>, Rhs&&...> &&
+				tc::safely_assignable_from<Lhs&, std::remove_reference_t<Lhs>&&>
+			))
+			((4, eoverloadNONE))
+		)
+
+		// 0. prefer customization if exists.
+		template<EAssign c_eassign, typename Lhs, typename... Rhs> requires (eoverloadCUSTOMIZATION == select_overload<c_eassign, Lhs, Rhs...>::value)
+		constexpr void assign_impl(Lhs& lhs, Rhs&&... rhs) noexcept(eassignEFFICIENTNOEXCEPT==c_eassign || noexcept(assign_impl(tc::assign_adl::adl_tag, lhs, tc_move_if_owned(rhs)...))) {
+			if constexpr(eassignEFFICIENTNOEXCEPT==c_eassign) {
+				NOEXCEPT(assign_impl(tc::assign_adl::adl_tag, lhs, tc_move_if_owned(rhs)...));
+			} else {
+				assign_impl(tc::assign_adl::adl_tag, lhs, tc_move_if_owned(rhs)...);
+			}
+		}
+
+		// 1. If lhs=tc_move_if_owned(rhs) is safely defined, we assume it provides basic exception guarantee and most efficient.
+		template<EAssign c_eassign, typename Lhs, typename Rhs> requires (eoverloadASSIGNOPERATOR == select_overload<c_eassign, Lhs, Rhs>::value)
+		TC_DEBUGINLINE constexpr void assign_impl(Lhs& lhs, Rhs&& rhs) noexcept(eassignEFFICIENTNOEXCEPT==c_eassign || tc::nothrow_assignable_from<Lhs&, Rhs&&>) {
+			if constexpr(eassignEFFICIENTNOEXCEPT==c_eassign) {
+				NOEXCEPT(lhs=tc_move_if_owned(rhs));
+			} else {
+				lhs=tc_move_if_owned(rhs);
+			}
+		}
+
+		// 2. Otherwise, if tc::construct(lhs, tc_move_if_owned(rhs)...) exists and,
+		//    1) dtor and tc::construct(...) are noexcept, or
+		//    2) we need efficient NOEXCEPT assignment,
+		//    we use dtor followed by ctor
+		template<EAssign c_eassign, typename Lhs, typename... Rhs> requires (eoverloadDTORCTOR == select_overload<c_eassign, Lhs, Rhs...>::value)
+		constexpr void assign_impl(Lhs& lhs, Rhs&&... rhs) noexcept {
+			static_assert(!std::is_trivially_default_constructible<std::remove_reference_t<Lhs>>::value || 0 < sizeof...(Rhs), "You must decide between renew_default and renew_value!");
+			tc::renew(lhs, tc_move_if_owned(rhs)...);
+		}
+
+		template<EAssign c_eassign, typename Lhs, typename Rhs> requires (eoverloadDTORCTOR == select_overload<c_eassign, Lhs, Rhs>::value && std::is_lvalue_reference<Rhs>::value && tc::derived_from<std::remove_reference_t<Rhs>, Lhs>)
+		constexpr void assign_impl(Lhs& lhs, Rhs&& rhs) noexcept {
+			_ASSERT(std::addressof(lhs)!=std::addressof(rhs)); // check against self assignment
+			tc::renew(lhs, rhs);
+		}
+
+		// 3. Otherwise, if
+		//    1) Lhs is tc::makeable_from Rhs... and
+		//    2) move assignment is safely defined
+		//    we move assign tc::make.
+		//    - throw during make: original lhs is kept.
+		//    - throw during move assignment: we assume move assignment provides basic exception guarantee.
+		template<EAssign c_eassign, typename Lhs, typename... Rhs> requires (eoverloadASSIGNMAKE == select_overload<c_eassign, Lhs, Rhs...>::value)
+		constexpr void assign_impl(Lhs& lhs, Rhs&&... rhs) noexcept(noexcept(lhs=tc::make<tc::decay_t<Lhs>>(tc_move_if_owned(rhs)...))) {
+			static_assert(!std::is_trivially_default_constructible<std::remove_reference_t<Lhs>>::value || 0 < sizeof...(Rhs), "You must decide between renew_default and renew_value!");
+			lhs=tc::make<tc::decay_t<Lhs>>(tc_move_if_owned(rhs)...);
+		}
 	}
 
 	template<typename Lhs, typename... Rhs>
-	constexpr void assign_explicit_cast(Lhs& lhs, Rhs&&... rhs) MAYTHROW {
-		lhs=tc::explicit_cast<Lhs>(tc_move_if_owned(rhs)...);
+	TC_DEBUGINLINE constexpr auto assign_THROW(Lhs&& lhs, Rhs&&... rhs) return_decltype_allow_xvalue_MAYTHROW(
+		tc::assign_detail::assign_impl<tc::assign_detail::eassignGENERIC>(lhs, tc_move_if_owned(rhs)...), tc_move_if_owned(lhs)
+	)
+
+	template<typename Lhs, typename... Rhs>
+	TC_DEBUGINLINE constexpr auto assign(Lhs&& lhs, Rhs&&... rhs) return_decltype_allow_xvalue_MAYTHROW(
+		tc::assign_detail::assign_impl<tc::assign_detail::eassignEFFICIENT>(lhs, tc_move_if_owned(rhs)...), tc_move_if_owned(lhs)
+	)
+
+	template<typename Lhs, typename... Rhs>
+	TC_DEBUGINLINE constexpr Lhs&& assign_NOEXCEPT(Lhs&& lhs, Rhs&&... rhs) noexcept requires
+		requires { tc::assign_detail::assign_impl<tc::assign_detail::eassignEFFICIENTNOEXCEPT>(lhs, tc_move_if_owned(rhs)...); }
+	{
+		tc::assign_detail::assign_impl<tc::assign_detail::eassignEFFICIENTNOEXCEPT>(lhs, tc_move_if_owned(rhs)...);
+		return tc_move_if_owned(lhs);
+	}
+
+	template<tc::decayed T, typename... Args>
+	constexpr T exchange(T& t, Args&&... args) noexcept(tc::nothrow_constructible_from<T, T&&> && noexcept(tc::assign_THROW(t, tc_move_if_owned(args)...)))
+		requires
+			std::is_move_constructible<T>::value &&
+			requires { tc::assign_THROW(t, tc_move_if_owned(args)...); }
+	{
+		T tOld=tc_move_always(t); // MAYTHROW
+		tc::assign_THROW(t, tc_move_if_owned(args)...); // MAYTHROW
+		return tOld;
 	}
 }
 
-#define ASSIGN_BY_RENEW_IMPL(Lhs, Rhs, /*SelfAssignCheck*/...) \
+#define TC_ASSIGN_BY_RENEW_IMPL(Lhs, Rhs, /*SelfAssignCheck*/...) \
 	Lhs& operator=(Rhs rhs) & noexcept { \
 		/*static_assert( std::convertible_to< S, T >, "assignment must correspond to implicit construction" ); */ \
 		__VA_ARGS__ { \
@@ -117,12 +219,12 @@ MODIFY_WARNINGS_END
 //   2. values cannot alias.
 //   3. for same type copy assignment, rhs must be unchanged. https://en.cppreference.com/w/cpp/named_req/CopyAssignable
 
-// ASSIGN_BY_RENEW:  assignment which has no danger of overlapping/self assignment. We must look case by case if Lhs and Rhs are different types and may overlap.
-#define ASSIGN_BY_RENEW(Lhs, Rhs) ASSIGN_BY_RENEW_IMPL(TC_FWD(Lhs), TC_FWD(Rhs), static_assert(!std::same_as<Lhs, std::remove_cvref_t<Rhs>> || !std::is_lvalue_reference<Rhs>::value);)
-// COPY_ASSIGN_BY_RENEW: same type copy assignment. check against self assignment is always needed because of dtor->ctor.
-#define COPY_ASSIGN_BY_RENEW(Lhs, Rhs) ASSIGN_BY_RENEW_IMPL(TC_FWD(Lhs), TC_FWD(Rhs), COPY_SELF_ASSIGN_CHECK(TC_FWD(Lhs), TC_FWD(Rhs)))
+// TC_ASSIGN_BY_RENEW:  assignment which has no danger of overlapping/self assignment. We must look case by case if Lhs and Rhs are different types and may overlap.
+#define TC_ASSIGN_BY_RENEW(Lhs, Rhs) TC_ASSIGN_BY_RENEW_IMPL(TC_FWD(Lhs), TC_FWD(Rhs), static_assert(!std::same_as<Lhs, std::remove_cvref_t<Rhs>> || !std::is_lvalue_reference<Rhs>::value);)
+// TC_COPY_ASSIGN_BY_RENEW: same type copy assignment. check against self assignment is always needed because of dtor->ctor.
+#define TC_COPY_ASSIGN_BY_RENEW(Lhs, Rhs) TC_ASSIGN_BY_RENEW_IMPL(TC_FWD(Lhs), TC_FWD(Rhs), COPY_SELF_ASSIGN_CHECK(TC_FWD(Lhs), TC_FWD(Rhs)))
 
-#define ASSIGN_BY_SWAP(T) \
+#define TC_ASSIGN_BY_SWAP(T) \
 	T& operator=( T other ) & noexcept { \
 		swap( *this, other ); /*not tc::swap, which may be implemented in terms of move, which would be circular*/ \
 		return *this; \

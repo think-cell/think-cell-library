@@ -142,12 +142,12 @@ namespace boost { namespace spirit { namespace char_encoding
 	///////////////////////////////////////////////////////////////////////////
 	//  Major Categories
 	///////////////////////////////////////////////////////////////////////////
-#define BOOST_SPIRIT_MAJOR_CATEGORY(name)                                       \
-		static bool                                                             \
-		is_##name(char_type ch)                                                 \
-		{                                                                       \
-			return ucd::get_major_category(ch) == ucd::properties::name;        \
-		}                                                                       \
+#define BOOST_SPIRIT_MAJOR_CATEGORY(name) \
+		static bool \
+		is_##name(char_type ch) \
+		{ \
+			return ucd::get_major_category(ch) == ucd::properties::name; \
+		} \
 		/***/
 
 		BOOST_SPIRIT_MAJOR_CATEGORY(letter)
@@ -161,12 +161,12 @@ namespace boost { namespace spirit { namespace char_encoding
 	///////////////////////////////////////////////////////////////////////////
 	//  General Categories
 	///////////////////////////////////////////////////////////////////////////
-#define BOOST_SPIRIT_CATEGORY(name)                                             \
-		static bool                                                             \
-		is_##name(char_type ch)                                                 \
-		{                                                                       \
-			return ucd::get_category(ch) == ucd::properties::name;              \
-		}                                                                       \
+#define BOOST_SPIRIT_CATEGORY(name) \
+		static bool \
+		is_##name(char_type ch) \
+		{ \
+			return ucd::get_category(ch) == ucd::properties::name; \
+		} \
 		/***/
 
 		BOOST_SPIRIT_CATEGORY(uppercase_letter)
@@ -209,12 +209,12 @@ namespace boost { namespace spirit { namespace char_encoding
 	///////////////////////////////////////////////////////////////////////////
 	//  Derived Categories
 	///////////////////////////////////////////////////////////////////////////
-#define BOOST_SPIRIT_DERIVED_CATEGORY(name)                                     \
-		static bool                                                             \
-		is_##name(char_type ch)                                                 \
-		{                                                                       \
-			return ucd::is_##name(ch);                                          \
-		}                                                                       \
+#define BOOST_SPIRIT_DERIVED_CATEGORY(name) \
+		static bool \
+		is_##name(char_type ch) \
+		{ \
+			return ucd::is_##name(ch); \
+		} \
 		/***/
 
 		BOOST_SPIRIT_DERIVED_CATEGORY(alphabetic)
@@ -228,12 +228,12 @@ namespace boost { namespace spirit { namespace char_encoding
 	///////////////////////////////////////////////////////////////////////////
 	//  Scripts
 	///////////////////////////////////////////////////////////////////////////
-#define BOOST_SPIRIT_SCRIPT(name)                                               \
-		static bool                                                             \
-		is_##name(char_type ch)                                                 \
-		{                                                                       \
-			return ucd::get_script(ch) == ucd::properties::name;                \
-		}                                                                       \
+#define BOOST_SPIRIT_SCRIPT(name) \
+		static bool \
+		is_##name(char_type ch) \
+		{ \
+			return ucd::get_script(ch) == ucd::properties::name; \
+		} \
 		/***/
 
 		BOOST_SPIRIT_SCRIPT(adlam)

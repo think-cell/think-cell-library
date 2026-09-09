@@ -33,7 +33,7 @@ BOOST_SPIRIT_DEFINE(unused_attr2);
 
 }
 
-UNITTESTDEF(x3_test_rule_separate_tu)
+TC_UNIT_TEST_DEFINE(x3_test_rule_separate_tu)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;
@@ -48,7 +48,7 @@ UNITTESTDEF(x3_test_rule_separate_tu)
 
 	{
 		long i;
-		static_assert(!std::is_same<decltype(i), used_attr::grammar_type::attribute_type>::value,
+		static_assert(!std::same_as<decltype(i), used_attr::grammar_type::attribute_type>,
 			"ensure we have instantiated the rule with a different attribute type");
 		_ASSERT(test_attr("123", used_attr::grammar, i));
 		_ASSERTEQUAL(i, 123);

@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -16,41 +15,25 @@
 #include "../base/template_func.h"
 #include "../base/empty_chain.h"
 #include "../range/transform_adaptor.h"
-
-#include "../base/change.h"
+#include "../range/range_return.h"
+#include "../base/compare_fwd.h"
 #include "find.h"
 #include "../interval_types.h"
-#if defined(__clang__) && !defined(__cpp_lib_three_way_comparison) // three way comparison operators are not implemented for library types in Xcode13/14. TODO Xcode15
-#include "../optional.h"
-#include "../variant.h"
-#endif
 #include <boost/preprocessor/variadic/to_seq.hpp>
-#include <compare>
 #include <concepts>
 
 namespace tc {
-	// < involving NAN always returns false, so it is not even a partial order
-	template<typename T>
-	constexpr void assert_not_isnan(T const& t) noexcept {
-		if constexpr( std::floating_point<T> ) {
-			_ASSERTDEBUG( !std::isnan(t) );
-		}
-	}
-}
-
-namespace tc {
-	// we always use tc::compare to perform 3 way comparison and tc::compare tc::explicit_cast std::strong_ordering/partial_ordering result to std::weak_ordering
+	// we always use tc::compare to perform 3 way comparison and tc::compare tc::make std::strong_ordering/partial_ordering result to std::weak_ordering
 	template<typename Cat>
 	concept is_comparison_category = std::same_as<Cat, std::weak_ordering>;
 
 	namespace no_adl {
-		// class T derives from tc::equal_from_three_way if T has a user defined operator<=> and implements operator== with operator<=>
+		// class T derives from tc::equality_from_three_way if T has a user defined operator<=> and implements operator== with operator<=>
 		template< typename T >
-		struct TC_EMPTY_BASES equal_from_three_way {
-			template<ENABLE_SFINAE> // ENABLE_SFINAE is needed because of possible clang/regression gcc bug https://godbolt.org/z/z7z3nf34f. It will be fixed in clang 16.
-			friend constexpr bool operator==(SFINAE_TYPE(T) const& lhs, SFINAE_TYPE(T) const& rhs) noexcept(noexcept(lhs<=>rhs==0)) requires requires { {lhs<=>rhs==0} -> std::same_as<bool>; } {
-				return lhs<=>rhs==0;
-			}
+		struct TC_EMPTY_BASES equality_from_three_way {
+			friend constexpr bool operator==(T const& lhs, T const& rhs) return_requires_MAYTHROW(
+				lhs<=>rhs==0
+			)
 		};
 
 		// Default primary comparison operators
@@ -70,30 +53,22 @@ namespace tc {
 			friend constexpr auto operator<=>(T const&, T const&) noexcept { return std::weak_ordering::equivalent; }
 		};
 	}
-	using no_adl::equal_from_three_way;
+	using no_adl::equality_from_three_way;
 	using no_adl::comparable;
 
 	namespace inplace_adl {
 		template<tc::is_comparison_category Cat>
 		constexpr auto operator-(inplace<Cat> inplaceorder) noexcept {
-			inplaceorder.m_t = 0<=>inplaceorder.m_t;
+			return inplaceorder.m_t = 0 <=> inplaceorder.m_t;
 		}
 	}
 
-#ifndef __clang__
-	using std::is_eq;
-	using std::is_neq;
-#else // Xcode14 doesn't have std::is_eq & std::is_neq while Xcode13 does.
-	constexpr bool is_eq(std::partial_ordering order) noexcept { return order==0; }
-	constexpr bool is_neq(std::partial_ordering order) noexcept { return order!=0; }
-#endif
-
-	namespace explicit_convert_adl {
+	namespace make_adl {
 		template<std::same_as<std::weak_ordering> TTarget, std::same_as<std::partial_ordering> TSource>
-		constexpr TTarget explicit_convert_impl(adl_tag_t, std::type_identity<TTarget>, TSource const& order) noexcept {
+		constexpr TTarget make_impl(adl_tag_t, std::type_identity<TTarget>, TSource const& order) noexcept {
 			if(std::is_lt(order)) {
 				return std::weak_ordering::less;
-			} else if(tc::is_eq(order)) {
+			} else if(std::is_eq(order)) {
 				return std::weak_ordering::equivalent;
 			} else if(std::is_gt(order)) {
 				return std::weak_ordering::greater;
@@ -106,11 +81,11 @@ namespace tc {
 
 	// clang workaround
 	template<typename Lhs, typename Rhs>
-	concept has_operator_3way_compare = requires(Lhs const& lhs, Rhs const& rhs) { lhs<=>rhs; };
+	concept has_operator_three_way_compare = requires(Lhs const& lhs, Rhs const& rhs) { lhs<=>rhs; };
 
 	template<typename Lhs, typename Rhs>
-	constexpr std::weak_ordering compare(Lhs const& lhs, Rhs const& rhs) noexcept(noexcept(lhs<=>rhs)) requires has_operator_3way_compare<Lhs, Rhs> && (!tc::comparable_pointers<Lhs, Rhs>) {
-		// We tc::explicit_cast std::partial_ordering/std::strong_ordering result to std::weak_ordering.
+	constexpr std::weak_ordering compare(Lhs const& lhs, Rhs const& rhs) noexcept(noexcept(lhs<=>rhs)) requires has_operator_three_way_compare<Lhs, Rhs> && (!tc::comparable_pointers<Lhs, Rhs>) {
+		// We tc::make std::partial_ordering/std::strong_ordering result to std::weak_ordering.
 		// Comparisons that return std::partial_ordering:
 		// 1. floating point comparison
 		// 2. library types comparison may return std::partial_ordering if they contain floating point values. e.g. std::vector, std::pair, std::variant, std::tuple
@@ -123,7 +98,7 @@ namespace tc {
 	//   3. pointers: std::compare_three_way doesn't support function pointer comparison and is not implemented in Xcode13/14
 	template<typename Lhs, typename Rhs>
 	constexpr std::weak_ordering compare(Lhs const& lhs, Rhs const& rhs) noexcept(noexcept(tc::less(lhs,rhs)) && noexcept(tc::less(rhs,lhs))) requires
-		(!has_operator_3way_compare<Lhs, Rhs> || tc::comparable_pointers<Lhs, Rhs>) &&
+		(!has_operator_three_way_compare<Lhs, Rhs> || tc::comparable_pointers<Lhs, Rhs>) &&
 		requires {
 			tc::less(lhs,rhs);
 			tc::less(rhs,lhs);
@@ -138,13 +113,13 @@ namespace tc {
 		}
 	}
 
-	tc_define_fn(compare)
+	TC_DEFINE_FN(tc::compare, fn_compare)
 
 	//////////////////////////////////////////////////////////////
 	// macros for implementing compare on compound types
 
 	#define tc_return_if_not_equal( compare ) \
-		if ( auto const order_ = compare; tc::is_neq(order_) ) return order_;
+		if ( auto const order_ = compare; std::is_neq(order_) ) return order_
 
 	// auto&& triggers internal error for VS2017
 	// decltype((lhs)) triggers internal error for VS2019 16.8.0 preview 3.0
@@ -160,33 +135,33 @@ namespace tc {
 	#define tc_compare_expr_reverse_if( cond, expr ) tc_return_if_not_equal( tc::negate_if(cond, tc_internal_compare_expr(tc::compare, lhs, rhs, expr)) )
 	#define tc_compare_expr_times_sign( expr, sign ) tc_return_if_not_equal( tc_internal_compare_expr(tc::compare, lhs, rhs, expr)*(sign) )
 
-	#define tc_compare_expr_lex( expr ) tc_return_if_not_equal( tc_internal_compare_expr(tc::lexicographical_compare_3way, lhs, rhs, expr) )
-	#define tc_compare_expr_lex_reverse( expr ) tc_return_if_not_equal( tc_internal_compare_expr(tc::lexicographical_compare_3way, rhs, lhs, expr) )
-	#define tc_compare_expr_lex_reverse_if( cond, expr ) tc_return_if_not_equal( tc::negate_if(cond, tc_internal_compare_expr(tc::lexicographical_compare_3way, lhs, rhs, expr)) )
-	#define tc_compare_expr_lex_times_sign( expr, sign ) tc_return_if_not_equal( tc_internal_compare_expr(tc::lexicographical_compare_3way, lhs, rhs, expr)*(sign) )
+	#define tc_compare_expr_lex( expr ) tc_return_if_not_equal( tc_internal_compare_expr(tc::lexicographical_compare_three_way, lhs, rhs, expr) )
+	#define tc_compare_expr_lex_reverse( expr ) tc_return_if_not_equal( tc_internal_compare_expr(tc::lexicographical_compare_three_way, rhs, lhs, expr) )
+	#define tc_compare_expr_lex_reverse_if( cond, expr ) tc_return_if_not_equal( tc::negate_if(cond, tc_internal_compare_expr(tc::lexicographical_compare_three_way, lhs, rhs, expr)) )
+	#define tc_compare_expr_lex_times_sign( expr, sign ) tc_return_if_not_equal( tc_internal_compare_expr(tc::lexicographical_compare_three_way, lhs, rhs, expr)*(sign) )
 
 	#define tc_compare_base( basetype ) \
-		tc_compare_expr( tc::base_cast<basetype>(_) );
+		tc_compare_expr( tc::base_cast<basetype>(_) )
 
 	#define tc_compare_mask( maskmember, maskvalue ) \
-		tc_compare_expr( tc::explicit_cast<bool>((_.m_ ## maskmember) & (maskmember ## maskvalue)) )
+		tc_compare_expr( tc::make<bool>((_.m_set ## maskmember) & (maskmember ## maskvalue)) )
 
 	#define tc_compare_aspect_if_var( tplbb,  expr ) \
-		if (auto const tplbb = tc_internal_compare_expr(tc_fn(tc::make_tuple), lhs, rhs, tc::explicit_cast<bool>(expr)); tplbb != tc::make_tuple(true,true)) { \
+		if (auto const tplbb = tc_internal_compare_expr(tc_fn(tc::make_tuple), lhs, rhs, tc::make<bool>(expr)); tplbb != tc::make_tuple(true,true)) { \
 			if (tplbb == tc::make_tuple(false, true)) return std::weak_ordering::less; \
 			else if (tplbb == tc::make_tuple(true, false)) return std::weak_ordering::greater; \
 		} else \
 
-	#define tc_compare_aspect_if( expr ) tc_compare_aspect_if_var(UNIQUE_IDENTIFIER, expr)
+	#define tc_compare_aspect_if( expr ) tc_compare_aspect_if_var(tc_unique_identifier, expr)
 
 	#define tc_compare_aspect( maskmember, maskvalue, member ) \
-		tc_compare_aspect_if((_.m_ ## maskmember) & (maskmember ## maskvalue)) tc_compare_expr( _.member )
+		tc_compare_aspect_if((_.m_set ## maskmember) & (maskmember ## maskvalue)) tc_compare_expr( _.member )
 
 	#define tc_compare_aspect_lex( maskmember, maskvalue, member ) \
-		tc_compare_aspect_if((_.m_ ## maskmember) & (maskmember ## maskvalue)) tc_compare_expr_lex( _.member )
+		tc_compare_aspect_if((_.m_set ## maskmember) & (maskmember ## maskvalue)) tc_compare_expr_lex( _.member )
 
 	#define tc_hash_aspect( maskmember, maskvalue, member ) \
-		if((t.m_ ## maskmember) & (maskmember ## maskvalue)) { \
+		if((t.m_set ## maskmember) & (maskmember ## maskvalue)) { \
 			tc::hash_append(h, t.member ); \
 			tc::hash_append(h, true); \
 		} else { \
@@ -196,29 +171,19 @@ namespace tc {
 	///////////////////////////////////////////////////////////
 	// compare on specific types
 
-	template<typename Rng>
-	[[nodiscard]] constexpr auto lexicographical_compare_3way(Rng const& rng) noexcept {
-#if 0 // TODO Xcode14
-		return tc::value_or(tc::find_first_if<tc::return_value_or_none>(rng, [](auto const order) {
-			return tc::is_neq(order);
-		}), std::weak_ordering::equal);
-#else // constexpr workaround
-		tc::range_value_t<Rng> order=std::weak_ordering::equivalent;
-		tc::for_each(rng, [&](auto const& order2) noexcept {
-			if(tc::is_neq(order2)) {
-				order = order2;
-				return tc::break_;
-			}
-			return tc::continue_;
-		});
-		return order;
-#endif
+	namespace lexicographical_compare_three_way_detail {
+		inline auto constexpr fn_is_neq = tc_fn(std::is_neq);
 	}
 
-	namespace lexicographical_compare_3way_detail {
+	template<typename Rng>
+	[[nodiscard]] constexpr std::weak_ordering lexicographical_compare_three_way(Rng const& rng) noexcept {
+		return tc::value_or(tc::find_first_if<tc::return_value_or_none>(rng, lexicographical_compare_three_way_detail::fn_is_neq), std::weak_ordering::equivalent);
+	}
+
+	namespace lexicographical_compare_three_way_detail {
 		TC_DEFINE_ENUM(EPrefix, eprefix, (FORBID)(ALLOW)(EQUIVALENT))
 		template< EPrefix eprefix, typename Lhs, typename Rhs, typename FnCompare >
-		constexpr auto lexicographical_compare_3way_impl( Lhs const& lhs, Rhs const& rhs, FnCompare fnCompare) noexcept ->
+		constexpr auto lexicographical_compare_three_way_impl( Lhs const& lhs, Rhs const& rhs, FnCompare fnCompare) noexcept ->
 			decltype(fnCompare(*tc::begin(lhs), *tc::begin(rhs)))
 		{
 			auto itLhs=tc::begin( lhs );
@@ -251,92 +216,22 @@ namespace tc {
 	}
 
 	template< typename Lhs, typename Rhs, typename FnCompare = tc::fn_compare >
-	[[nodiscard]] constexpr auto lexicographical_compare_3way(Lhs const& lhs, Rhs const& rhs, FnCompare&& fnCompare = FnCompare()) noexcept {
-		return lexicographical_compare_3way_detail::lexicographical_compare_3way_impl<lexicographical_compare_3way_detail::eprefixALLOW>(lhs, rhs, tc_move_if_owned(fnCompare));
+	[[nodiscard]] TC_DEBUGINLINE constexpr auto lexicographical_compare_three_way(Lhs const& lhs, Rhs const& rhs, FnCompare&& fnCompare = FnCompare()) noexcept {
+		return lexicographical_compare_three_way_detail::lexicographical_compare_three_way_impl<lexicographical_compare_three_way_detail::eprefixALLOW>(lhs, rhs, tc_move_if_owned(fnCompare));
 	}
 	template< typename Lhs, typename Rhs, typename FnCompare = tc::fn_compare >
-	[[nodiscard]] constexpr auto lexicographical_compare_3way_noprefix(Lhs const& lhs, Rhs const& rhs, FnCompare&& fnCompare = FnCompare()) noexcept {
-		return lexicographical_compare_3way_detail::lexicographical_compare_3way_impl<lexicographical_compare_3way_detail::eprefixFORBID>(lhs, rhs, tc_move_if_owned(fnCompare));
+	[[nodiscard]] TC_DEBUGINLINE constexpr auto lexicographical_compare_three_way_noprefix(Lhs const& lhs, Rhs const& rhs, FnCompare&& fnCompare = FnCompare()) noexcept {
+		return lexicographical_compare_three_way_detail::lexicographical_compare_three_way_impl<lexicographical_compare_three_way_detail::eprefixFORBID>(lhs, rhs, tc_move_if_owned(fnCompare));
 	}
 	template< typename Lhs, typename Rhs, typename FnCompare = tc::fn_compare >
-	[[nodiscard]] constexpr auto lexicographical_compare_3way_prefixequivalence(Lhs const& lhs, Rhs const& rhs, FnCompare&& fnCompare = FnCompare()) noexcept {
-		return lexicographical_compare_3way_detail::lexicographical_compare_3way_impl<lexicographical_compare_3way_detail::eprefixEQUIVALENT>(lhs, rhs, tc_move_if_owned(fnCompare));
+	[[nodiscard]] TC_DEBUGINLINE constexpr auto lexicographical_compare_three_way_prefixequivalence(Lhs const& lhs, Rhs const& rhs, FnCompare&& fnCompare = FnCompare()) noexcept {
+		return lexicographical_compare_three_way_detail::lexicographical_compare_three_way_impl<lexicographical_compare_three_way_detail::eprefixEQUIVALENT>(lhs, rhs, tc_move_if_owned(fnCompare));
 	}
 
-	tc_define_fn( lexicographical_compare_3way );
-	tc_define_fn( lexicographical_compare_3way_noprefix );
-	tc_define_fn( lexicographical_compare_3way_prefixequivalence );
+	TC_DEFINE_FN( tc::lexicographical_compare_three_way, fn_lexicographical_compare_three_way );
+	TC_DEFINE_FN( tc::lexicographical_compare_three_way_noprefix, fn_lexicographical_compare_three_way_noprefix );
+	TC_DEFINE_FN( tc::lexicographical_compare_three_way_prefixequivalence, fn_lexicographical_compare_three_way_prefixequivalence );
 }
-
-#if defined(__clang__) && !defined(__cpp_lib_three_way_comparison) // three way comparison operators are not implemented for library types in Xcode13/14. TODO Xcode15
-namespace std { // ADL
-	template<typename Char, typename CharTraits, typename Alloc>
-	[[nodiscard]] auto operator<=>(std::basic_string<Char, CharTraits, Alloc> const& lhs, std::basic_string<Char, CharTraits, Alloc> const& rhs) noexcept {
-		return tc::lexicographical_compare_3way(lhs, rhs);
-	}
-
-	template<typename Char, typename CharTraits, typename Alloc>
-	[[nodiscard]] auto operator<=>(std::basic_string<Char, CharTraits, Alloc> const& lhs, Char const* rhs) noexcept {
-		return tc::lexicographical_compare_3way(lhs, rhs);
-	}
-
-	template< typename First, typename Second >
-	[[nodiscard]] constexpr auto operator<=>(std::pair<First, Second> const& lhs, std::pair<First, Second> const& rhs) noexcept requires requires {
-		tc::compare(lhs.first, rhs.first);
-		tc::compare(lhs.second, rhs.second);
-	} {
-		tc_compare_expr( _.first );
-		tc_compare_expr( _.second );
-		return std::weak_ordering::equivalent;
-	}
-	
-	template<typename T, typename Alloc>
-	[[nodiscard]] auto operator<=>(std::vector<T, Alloc> const& lhs, std::vector<T, Alloc> const& rhs) noexcept {
-		return tc::lexicographical_compare_3way(lhs, rhs);
-	}
-	
-	template<typename T, std::size_t N>
-	[[nodiscard]] auto operator<=>(std::array<T, N> const& lhs, std::array<T, N> const& rhs) noexcept {
-		return tc::lexicographical_compare_3way(lhs, rhs);
-	}
-	
-	template<typename... T>
-	[[nodiscard]] constexpr auto operator<=>(std::variant<T...> const& lhs, std::variant<T...> const& rhs) noexcept
-		requires requires { typename boost::mp11::mp_list<decltype(tc::compare(std::declval<T const&>(), std::declval<T const&>()))...>; }
-	{
-		if(lhs.valueless_by_exception() && rhs.valueless_by_exception()) {
-			return std::weak_ordering::equivalent;
-		} else if(lhs.valueless_by_exception()) {
-			return std::weak_ordering::less;
-		} else if(rhs.valueless_by_exception()) {
-			return std::weak_ordering::greater;
-		} else {
-			tc_compare_expr(_.index());
-			return tc::fn_visit(
-				[]<typename TVal>(TVal const& valLhs, TVal const& valRhs) noexcept {
-					return tc::compare(valLhs, valRhs);
-				},
-				tc::never_called<std::weak_ordering>()
-			)(lhs, rhs);
-		}
-	}
-
-	template<typename T, typename U>
-	constexpr auto operator<=>(std::optional<T> const& lhs, std::optional<U> const& rhs ) noexcept -> decltype(tc::compare(*lhs, *rhs)) {
-		return lhs && rhs ? tc::compare(*lhs, *rhs) : tc::compare(static_cast<bool>(lhs), static_cast<bool>(rhs));
-	}
-
-	template<typename T>
-	constexpr std::weak_ordering operator<=>(std::optional<T> const& opt, std::nullopt_t) noexcept {
-		return tc::compare(static_cast<bool>(opt), false);
-	}
-
-	template<typename T, typename U, std::enable_if_t<!tc::instance<U, std::optional>>* = nullptr>
-	constexpr auto operator<=>(std::optional<T> const& opt, U const& value) noexcept -> decltype(tc::compare(*opt, value)) {
-		return opt ? tc::compare(*opt, value) : std::weak_ordering::less;
-	}
-}
-#endif
 
 namespace tc {
 	///////////////////////////////////
@@ -347,11 +242,11 @@ namespace tc {
 		template< typename Func, typename Transform>
 		struct [[nodiscard]] projected_impl /*not final, containers may derive from predicates to benefit from EBCO*/
 		{
-			tc::verify_functor_t<tc::decay_t<Func>> m_func;
-			tc::verify_functor_t<tc::decay_t<Transform>> m_transform;
+			TC_NO_UNIQUE_ADDRESS tc::verify_functor_t<Func> m_func;
+			TC_NO_UNIQUE_ADDRESS tc::verify_functor_t<Transform> m_transform;
 
 			template <typename... Args>
-			constexpr auto operator()(Args&&... args) const& return_decltype_allow_xvalue_slow_MAYTHROW(
+			TC_DEBUGINLINE constexpr auto operator()(Args&&... args) const& return_decltype_allow_xvalue_slow_MAYTHROW(
 				tc_invoke_pack(m_func, tc_invoke(m_transform, tc_move_if_owned(args)))
 			)
 
@@ -360,54 +255,163 @@ namespace tc {
 	}
 
 	template< typename Func, typename Transform >
-	constexpr decltype(auto) projected(Func&& func, Transform&& transform) noexcept {
-		if constexpr( std::is_same<tc::decay_t<Transform>, tc::identity>::value ) {
+	TC_DEBUGINLINE constexpr decltype(auto) projected(Func&& func, Transform&& transform) noexcept {
+		if constexpr( std::same_as<tc::decay_t<Transform>, std::identity> ) {
 			return tc_move_if_owned(func);
 		} else {
-			return no_adl::projected_impl<Func, Transform>{ tc_move_if_owned(func), tc_move_if_owned(transform) };
+			return no_adl::projected_impl<tc::decay_t<Func>, tc::decay_t<Transform>>{ tc_move_if_owned(func), tc_move_if_owned(transform) };
 		}
-	}
-
-	///////////////////////////////////
-	// converse_relation
-
-	template<typename Pred>
-	auto reverse_binary_rel(Pred&& pred) noexcept {
-		return [pred=tc::decay_copy(tc_move_if_owned(pred))](auto const& lhs, auto const& rhs) noexcept {
-			return pred(rhs, lhs);
-		};
 	}
 
 	////////////////////////////////
 	// Provide adapter from 3-way compare to 2-way compare
 
 	template< typename FCompare>
-	constexpr auto lessfrom3way( FCompare&& fnCompare ) noexcept {
+	TC_DEBUGINLINE constexpr auto less_from_three_way( FCompare&& fnCompare ) noexcept {
 		return tc::chained(tc_fn(std::is_lt), tc_move_if_owned(fnCompare));
 	}
 
 	template< typename FCompare>
-	constexpr auto greaterfrom3way( FCompare&& fnCompare ) noexcept {
+	TC_DEBUGINLINE constexpr auto greater_from_three_way( FCompare&& fnCompare ) noexcept {
 		return tc::chained(tc_fn(std::is_gt), tc_move_if_owned(fnCompare));
 	}
 
 	template< typename FCompare>
-	constexpr auto equalfrom3way( FCompare&& fnCompare ) noexcept {
-		return tc::chained(tc_fn(tc::is_eq), tc_move_if_owned(fnCompare));
+	TC_DEBUGINLINE constexpr auto greaterequal_from_three_way( FCompare&& fnCompare ) noexcept {
+		return tc::chained(tc_fn(std::is_gteq), tc_move_if_owned(fnCompare));
+	}
+
+	template< typename FCompare>
+	TC_DEBUGINLINE constexpr auto equal_from_three_way( FCompare&& fnCompare ) noexcept {
+		return tc::chained(tc_fn(std::is_eq), tc_move_if_owned(fnCompare));
 	}
 
 	namespace tuple_adl {
 		template<typename... T, typename... U> requires requires { typename boost::mp11::mp_list<decltype(tc::compare(std::declval<T const&>(), std::declval<U const&>()))...>; }
 		constexpr auto operator<=>(tc::tuple<T...> const& lhs, tc::tuple<U...> const& rhs) noexcept {
 			STATICASSERTEQUAL(sizeof...(T), sizeof...(U));
-			return tc::lexicographical_compare_3way(
+			return tc::lexicographical_compare_three_way(
 				tc::transform(std::index_sequence_for<T...>(), [&](auto const nconstIndex) noexcept -> std::weak_ordering {
-					return tc::compare(tc::get<nconstIndex()>(lhs), tc::get<nconstIndex()>(rhs));
+					return tc::compare(tc::at<nconstIndex()>(lhs), tc::at<nconstIndex()>(rhs));
 				})
 			);
 		}
 	}
+
+	namespace optional_adl {
+		template<typename Lhs>
+		[[nodiscard]] constexpr auto operator<=>(optional<Lhs> const& lhs, std::nullopt_t /*rhs*/) noexcept {
+			return lhs ? std::weak_ordering::greater : std::weak_ordering::equivalent;
+		}
+
+		template<typename Lhs, typename Rhs TC_REQUIRES_CWG2369_WORKAROUND(!tc::optional_like<Rhs>)
+		[[nodiscard]] constexpr auto operator<=>(optional<Lhs> const& lhs, Rhs const& rhs) return_decltype_MAYTHROW(
+			lhs ? tc::compare(*lhs, rhs) : std::weak_ordering::less
+		)
+
+		template<typename Lhs, typename Rhs>
+		[[nodiscard]] constexpr auto operator<=>(tc::optional<Lhs> const& lhs, tc::optional<Rhs> const& rhs) return_decltype_MAYTHROW(
+			lhs && rhs ? tc::compare(*lhs, *rhs) : tc::compare(tc::make<bool>(lhs), tc::make<bool>(rhs))
+		)
+
+		// During overload resolution, we compete against:
+		// namespace std {
+		//     template<class T, std::three_way_comparable_with<T> U> requires (!__is_derived_from_optional<U>)
+		//     constexpr std::compare_three_way_result_t<T, U> operator<=>(std::optional<T> const& opt, U const& value);
+		// }
+		// which is also viable but results in tc::optional<int>() != std::optional<int>().
+		template<typename Lhs, typename Rhs>
+		[[nodiscard]] constexpr auto operator<=>(tc::optional<Lhs> const& lhs, std::optional<Rhs> const& rhs) return_decltype_MAYTHROW(
+			lhs <=> tc::optional<Rhs const&&>(rhs)
+		)
+
+		template<typename Lhs, typename Rhs>
+		[[nodiscard]] constexpr auto operator<=>(std::optional<Lhs> const& lhs, tc::optional<Rhs> const& rhs) return_decltype_MAYTHROW(
+			tc::optional<Lhs const&&>(lhs) <=> rhs
+		)
+	}
+
+	namespace less_key_adl {
+		TC_DEFINE_ADL_TAG_TYPE(less_key_tag)
+	}
+
+	namespace no_adl {
+		template<typename Lhs, typename Rhs, typename Enable=void>
+		struct has_adl_less_key_helper final: tc::constant<false> {};
+
+		template<typename Lhs, typename Rhs>
+		struct has_adl_less_key_helper<Lhs, Rhs, decltype(less_key_helper(std::declval<Lhs const&>(), std::declval<Rhs const&>()), void())> final: tc::constant<true>{};
+
+		template<typename Lhs, typename Rhs, typename Enable=void>
+		struct has_adl_tag_less_key_helper final: tc::constant<false> {};
+
+		template<typename Lhs, typename Rhs>
+		struct has_adl_tag_less_key_helper<Lhs, Rhs, decltype(less_key_helper(tc::less_key_adl::less_key_tag, std::declval<Lhs const&>(), std::declval<Rhs const&>()), void())> final: tc::constant<true>{};
+
+		struct less_key final {
+			template<typename Lhs, typename Rhs> requires (!has_adl_less_key_helper<Lhs, Rhs>::value) && (!has_adl_tag_less_key_helper<Lhs, Rhs>::value)
+			constexpr bool operator()(Lhs const& lhs, Rhs const& rhs) const& noexcept {
+				return tc::less(lhs, rhs);
+			}
+
+			template<typename Lhs, typename Rhs> requires has_adl_less_key_helper<Lhs, Rhs>::value
+			constexpr bool operator()(Lhs const& lhs, Rhs const& rhs) const& noexcept {
+				return less_key_helper(lhs, rhs);
+			}
+
+			template<typename Lhs, typename Rhs> requires has_adl_tag_less_key_helper<Lhs, Rhs>::value
+			constexpr bool operator()(Lhs const& lhs, Rhs const& rhs) const& noexcept {
+				return less_key_helper(tc::less_key_adl::less_key_tag, lhs, rhs);
+			}
+
+			using is_transparent = void;
+		};
+	}
+	using no_adl::less_key;
+
+
+	namespace no_adl {
+		template<typename Comp>
+		struct SNegateComp { // MSVC workaround: not a lambda for shorter symbol names
+			Comp const m_comp;
+			TC_DEBUGINLINE constexpr auto operator()(auto const& lhs, auto const& rhs) const& MAYTHROW {
+				return tc::negate(tc_invoke(m_comp, lhs, rhs));
+			}
+		};
+	}
+
+	namespace compares_by_address_adl {
+		struct TC_EMPTY_BASES compares_by_address {
+		protected: // inlined tc::noncopyable
+			constexpr compares_by_address() noexcept = default;
+			compares_by_address(compares_by_address&&) noexcept = default;
+			compares_by_address& operator=(compares_by_address&&) noexcept = default;
+		};
+
+		template<tc::derived_from<compares_by_address> Lhs, tc::derived_from<compares_by_address> Rhs> // require public unambiguous base
+			requires (tc::derived_from<Lhs, Rhs> || tc::derived_from<Rhs, Lhs>)
+		[[nodiscard]] constexpr bool operator==(Lhs const& lhs, Rhs const& rhs) noexcept {
+			// If Lhs/Rhs were copyable
+			// void f(Lhs& x) { assert(x == Lhs{x}); }
+			// would compile and fail.
+			static_assert(!std::is_copy_constructible<Lhs>::value);
+			static_assert(!std::is_copy_constructible<Rhs>::value);
+			return std::addressof(lhs) == std::addressof(rhs);
+		}
+
+		template<tc::derived_from<compares_by_address> Lhs, tc::derived_from<compares_by_address> Rhs>
+			requires (tc::derived_from<Lhs, Rhs> || tc::derived_from<Rhs, Lhs>)
+		[[nodiscard]] constexpr auto operator<=>(Lhs const& lhs, Rhs const& rhs) noexcept {
+			// If Lhs were movable
+			// void f(Lhs& x, Lhs& y) { bool bWasLess = x < y; swap(x, y); assert(bWasLess != (x < y)); }
+			// would compile and fail.
+			static_assert(!std::is_move_constructible<Lhs>::value);
+			static_assert(!std::is_move_constructible<Rhs>::value);
+			return tc::compare(std::addressof(lhs), std::addressof(rhs));
+		}
+	}
+	using compares_by_address_adl::compares_by_address;
 } // namespace tc
 
-#define EQUAL_MEMBER_IMPL(member) (lhs.member == rhs.member)
-#define EQUAL_MEMBERS(...) (TC_PP_DELIMIT_TRANSFORMED_SEQ(EQUAL_MEMBER_IMPL, &&, BOOST_PP_VARIADIC_TO_SEQ(__VA_ARGS__)))
+#define TC_EQUAL_MEMBER_IMPL(member) (lhs.member == rhs.member)
+#define tc_equal_members(...) (TC_PP_DELIMIT_TRANSFORMED_SEQ(TC_EQUAL_MEMBER_IMPL, &&, BOOST_PP_VARIADIC_TO_SEQ(__VA_ARGS__)))

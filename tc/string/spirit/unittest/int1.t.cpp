@@ -11,7 +11,7 @@
 #include <boost/fusion/include/vector.hpp>
 #include <boost/fusion/include/at.hpp>
 
-UNITTESTDEF(x3_test_int1)
+TC_UNIT_TEST_DEFINE(x3_test_int1)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;

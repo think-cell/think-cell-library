@@ -27,7 +27,7 @@ namespace boost { namespace spirit { namespace x3
 			: policies(policies) {}
 
 		template <typename Iterator, typename Context>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, T& attr_) const
 		{
 			x3::skip_over(first, last, context);
@@ -35,7 +35,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 
 		template <typename Iterator, typename Context, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, Attribute& attr_param) const
 		{
 			// this case is called when Attribute is not T
@@ -52,13 +52,13 @@ namespace boost { namespace spirit { namespace x3
 	};
 
 	typedef real_parser<float> float_type;
-	constexpr float_type float_ = {};
+	inline constexpr float_type float_ = {};
 
 	typedef real_parser<double> double_type;
-	constexpr double_type double_ = {};
+	inline constexpr double_type double_ = {};
 
 	typedef real_parser<long double> long_double_type;
-	constexpr long_double_type long_double = {};
+	inline constexpr long_double_type long_double = {};
 
 }}}
 

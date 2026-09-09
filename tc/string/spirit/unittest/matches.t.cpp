@@ -9,7 +9,7 @@
 #include "../x3.hpp"
 #include <iostream>
 
-UNITTESTDEF(x3_test_matches)
+TC_UNIT_TEST_DEFINE(x3_test_matches)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;

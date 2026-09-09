@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -12,7 +11,7 @@
 #include "../base/utility.h"
 #include "../algorithm/quantifier.h"
 #include "../algorithm/element.h"
-#include "../algorithm/size_linear.h"
+#include "../algorithm/size.h"
 #include "../algorithm/empty.h"
 #include "filter_adaptor.h"
 #include "range_adaptor.h"
@@ -20,83 +19,138 @@
 #include "iota_range.h"
 
 namespace tc {
+	namespace zip_detail {
+		constexpr auto base_begin_or_end_index(auto& rng, tc::constant</*bReverse*/false>) noexcept(noexcept(rng.base_begin_index())) -> decltype(auto) {
+			return rng.base_begin_index();
+		}
+
+		constexpr auto base_begin_or_end_index(auto& rng, tc::constant</*bReverse*/true>) noexcept(noexcept(rng.base_end_index())) -> decltype(auto) {
+			return rng.base_end_index();
+		}
+	}
+
 	namespace zip_detail::no_adl {
+
 		template<
 			typename Self, typename Sink, bool bReverse,
 			typename PrefixSeq = std::make_index_sequence<Self::generator_index()>,
-			typename SuffixSeq = std::make_index_sequence<Self::c_nZipAdaptorFactors - Self::generator_index() - 1>
+			typename SuffixSeq = std::make_index_sequence<Self::c_nZipAdaptorFactors() - Self::generator_index() - 1>
 		>
 		struct zip_adaptor_sink;
 
 		template<typename Self, typename Sink, bool bReverse, std::size_t... nPrefix/*=0,...,generator_index()-1*/, std::size_t... nSuffix/*=0,...,sizeof...(Rng)-generator_index()-2*/>
 		struct zip_adaptor_sink<Self, Sink, bReverse, std::index_sequence<nPrefix...>, std::index_sequence<nSuffix...>> {
 			using guaranteed_break_or_continue = std::conditional_t<
-				std::is_same<tc::constant<tc::continue_>, tc::guaranteed_break_or_continue_t<Sink>>::value,
+				std::same_as<tc::constant<tc::continue_>, tc::guaranteed_break_or_continue_t<Sink>>,
 				tc::constant<tc::continue_>,
 				tc::break_or_continue
 			>;
 
 		private:
 			Self& m_self;
-			Sink const m_sink;
-			tc::tuple<decltype(tc::get<nPrefix>(std::declval<Self&>().m_tupleadaptbaserng).base_begin_index())...> m_tplidxPrefix;
-			tc::tuple<decltype(tc::get<sizeof...(nPrefix) + 1 + nSuffix>(std::declval<Self&>().m_tupleadaptbaserng).base_begin_index())...> m_tplidxSuffix;
+			TC_NO_UNIQUE_ADDRESS Sink const m_sink;
+			tc::tuple<decltype(tc::at<nPrefix>(std::declval<Self&>().m_tupleadaptbaserng).base_begin_index())...> m_tplidxPrefix;
+			tc::tuple<decltype(tc::at<sizeof...(nPrefix) + 1 + nSuffix>(std::declval<Self&>().m_tupleadaptbaserng).base_begin_index())...> m_tplidxSuffix;
 
 			template<std::size_t n>
-			constexpr decltype(auto) PrefixBase() const& noexcept {
-				return tc::get<n>(m_self.m_tupleadaptbaserng);
+			TC_DEBUGINLINE constexpr decltype(auto) PrefixBase() const& noexcept {
+				return tc::at<n>(m_self.m_tupleadaptbaserng);
 			}
 
 			template<std::size_t n>
-			constexpr decltype(auto) SuffixBase() const& noexcept {
-				return tc::get<sizeof...(nPrefix) + 1 + n>(m_self.m_tupleadaptbaserng);
+			TC_DEBUGINLINE constexpr decltype(auto) SuffixBase() const& noexcept {
+				return tc::at<sizeof...(nPrefix) + 1 + n>(m_self.m_tupleadaptbaserng);
 			}
 
 		public:
-			constexpr zip_adaptor_sink(Self& self, auto&& sink) MAYTHROW
+			constexpr zip_adaptor_sink(Self& self, auto&& sink) noexcept
+			(
+				((... && noexcept(zip_detail::base_begin_or_end_index(PrefixBase<nPrefix>(), tc::constant<bReverse>())) )) &&
+				((... && noexcept(zip_detail::base_begin_or_end_index(SuffixBase<nSuffix>(), tc::constant<bReverse>())) ))
+			)
 				: m_self(self)
 				, m_sink(tc_move_if_owned(sink))
-				, m_tplidxPrefix{{ {bReverse ? PrefixBase<nPrefix>().base_end_index() : PrefixBase<nPrefix>().base_begin_index()}... }} // MAYTHROW
-				, m_tplidxSuffix{{ {bReverse ? SuffixBase<nSuffix>().base_end_index() : SuffixBase<nSuffix>().base_begin_index()}... }} // MAYTHROW
+				, m_tplidxPrefix{{ {zip_detail::base_begin_or_end_index(PrefixBase<nPrefix>(), tc::constant<bReverse>())}... }} // MAYTHROW
+				, m_tplidxSuffix{{ {zip_detail::base_begin_or_end_index(SuffixBase<nSuffix>(), tc::constant<bReverse>())}... }} // MAYTHROW
 			{}
 
-			constexpr auto operator()(auto&& u) & MAYTHROW {
-				if constexpr(bReverse) {
-					(tc::decrement_index(PrefixBase<nPrefix>().base_range(), tc::get<nPrefix>(m_tplidxPrefix)), ...); // MAYTHROW
-					(tc::decrement_index(SuffixBase<nSuffix>().base_range(), tc::get<nSuffix>(m_tplidxSuffix)), ...); // MAYTHROW
-				}
-				auto const boc = tc::continue_if_not_break(
+			constexpr auto operator()(auto&& u) & noexcept(
+				noexcept(tc::yield(
 					m_sink,
-					tc::tie(
-						tc::dereference_index(PrefixBase<nPrefix>().base_range(), tc::get<nPrefix>(m_tplidxPrefix))...,  // MAYTHROW
-						tc_move_if_owned(u),
-						tc::dereference_index(SuffixBase<nSuffix>().base_range(), tc::get<nSuffix>(m_tplidxSuffix))...  // MAYTHROW
-					)
+					tc::dereference_index(PrefixBase<nPrefix>().base_range(), tc::at<nPrefix>(m_tplidxPrefix))...,
+					tc_move_if_owned(u),
+					tc::dereference_index(SuffixBase<nSuffix>().base_range(), tc::at<nSuffix>(m_tplidxSuffix))...
+				)) &&
+				(... && tc_conditional_noexcept(bReverse, noexcept(tc::decrement_index(std::declval<zip_adaptor_sink const&>().template PrefixBase<nPrefix>().base_range(), tc::at<nPrefix>(std::declval<zip_adaptor_sink&>().m_tplidxPrefix))))) &&
+				(... && tc_conditional_noexcept(bReverse, noexcept(tc::decrement_index(std::declval<zip_adaptor_sink const&>().template SuffixBase<nSuffix>().base_range(), tc::at<nSuffix>(std::declval<zip_adaptor_sink&>().m_tplidxSuffix))))) &&
+				(... && tc_conditional_noexcept(!bReverse, noexcept(tc::increment_index(std::declval<zip_adaptor_sink const&>().template PrefixBase<nPrefix>().base_range(), tc::at<nPrefix>(std::declval<zip_adaptor_sink&>().m_tplidxPrefix))))) &&
+				(... && tc_conditional_noexcept(!bReverse, noexcept(tc::increment_index(std::declval<zip_adaptor_sink const&>().template SuffixBase<nSuffix>().base_range(), tc::at<nSuffix>(std::declval<zip_adaptor_sink&>().m_tplidxSuffix)))))
+			) {
+				if constexpr(bReverse) {
+					(tc::decrement_index(PrefixBase<nPrefix>().base_range(), tc::at<nPrefix>(m_tplidxPrefix)), ...); // MAYTHROW
+					(tc::decrement_index(SuffixBase<nSuffix>().base_range(), tc::at<nSuffix>(m_tplidxSuffix)), ...); // MAYTHROW
+				}
+				auto const boc = tc::yield(
+					m_sink,
+					tc::dereference_index(PrefixBase<nPrefix>().base_range(), tc::at<nPrefix>(m_tplidxPrefix))...,  // MAYTHROW
+					tc_move_if_owned(u),
+					tc::dereference_index(SuffixBase<nSuffix>().base_range(), tc::at<nSuffix>(m_tplidxSuffix))...  // MAYTHROW
 				); // MAYTHROW
 				if constexpr(!bReverse) {
 					if( tc::continue_ == boc ) {
-						(tc::increment_index(PrefixBase<nPrefix>().base_range(), tc::get<nPrefix>(m_tplidxPrefix)), ...); // MAYTHROW
-						(tc::increment_index(SuffixBase<nSuffix>().base_range(), tc::get<nSuffix>(m_tplidxSuffix)), ...); // MAYTHROW
+						(tc::increment_index(PrefixBase<nPrefix>().base_range(), tc::at<nPrefix>(m_tplidxPrefix)), ...); // MAYTHROW
+						(tc::increment_index(SuffixBase<nSuffix>().base_range(), tc::at<nSuffix>(m_tplidxSuffix)), ...); // MAYTHROW
 					}
 				}
 				return boc;
 			}
-#ifdef _CHECKS
-			constexpr bool SameLength() const& MAYTHROW {
+#ifdef TC_CHECKS
+			constexpr bool SameLength() const& noexcept(
+				(... && tc_conditional_noexcept(bReverse, noexcept(tc::begin_index(std::declval<zip_adaptor_sink const&>().template PrefixBase<nPrefix>().base_range()) == tc::at<nPrefix>(std::declval<zip_adaptor_sink const&>().m_tplidxPrefix)))) &&
+				(... && tc_conditional_noexcept(bReverse, noexcept(tc::begin_index(std::declval<zip_adaptor_sink const&>().template SuffixBase<nSuffix>().base_range()) == tc::at<nSuffix>(std::declval<zip_adaptor_sink const&>().m_tplidxSuffix)))) &&
+				(... && tc_conditional_noexcept(!bReverse, noexcept(tc::at_end_index(std::declval<zip_adaptor_sink const&>().template PrefixBase<nPrefix>().base_range(), tc::at<nPrefix>(std::declval<zip_adaptor_sink const&>().m_tplidxPrefix))))) &&
+				(... && tc_conditional_noexcept(!bReverse, noexcept(tc::at_end_index(std::declval<zip_adaptor_sink const&>().template SuffixBase<nSuffix>().base_range(), tc::at<nSuffix>(std::declval<zip_adaptor_sink const&>().m_tplidxSuffix)))))
+			) {
 				if constexpr(bReverse) {
-					return ((tc::begin_index(PrefixBase<nPrefix>().base_range()) == tc::get<nPrefix>(m_tplidxPrefix)) && ...) // MAYTHROW
-						&& ((tc::begin_index(SuffixBase<nSuffix>().base_range()) == tc::get<nSuffix>(m_tplidxSuffix)) && ...); // MAYTHROW
+					return ((tc::begin_index(PrefixBase<nPrefix>().base_range()) == tc::at<nPrefix>(m_tplidxPrefix)) && ...) // MAYTHROW
+						&& ((tc::begin_index(SuffixBase<nSuffix>().base_range()) == tc::at<nSuffix>(m_tplidxSuffix)) && ...); // MAYTHROW
 				} else {
-					return (tc::at_end_index(PrefixBase<nPrefix>().base_range(), tc::get<nPrefix>(m_tplidxPrefix)) && ...) // MAYTHROW
-						&& (tc::at_end_index(SuffixBase<nSuffix>().base_range(), tc::get<nSuffix>(m_tplidxSuffix)) && ...); // MAYTHROW
+					return (tc::at_end_index(PrefixBase<nPrefix>().base_range(), tc::at<nPrefix>(m_tplidxPrefix)) && ...) // MAYTHROW
+						&& (tc::at_end_index(SuffixBase<nSuffix>().base_range(), tc::at<nSuffix>(m_tplidxSuffix)) && ...); // MAYTHROW
 				}
 			}
 #endif
 		};
 	}
 
-	namespace no_adl {
+	namespace zip_detail {
+		 // MSVC workaround: move lambdas out of zip_adaptor to shorten symbol names
+		inline auto constexpr fn_base_begin_index = tc_mem_fn(.base_begin_index);
+		inline auto constexpr fn_base_end_index = tc_mem_fn(.base_end_index);
 
+		inline auto constexpr fn_increment_index = [](auto&& adaptbaserng, auto& baseidx) noexcept {
+			tc::increment_index(adaptbaserng.base_range(), baseidx);
+		};
+
+		inline auto constexpr fn_decrement_index = [](auto&& adaptbaserng, auto& baseidx) noexcept {
+			tc::decrement_index(adaptbaserng.base_range(), baseidx);
+		};
+
+		template<std::size_t n>
+		auto constexpr fn_at_base_range = tc::chained(tc_fn_raw(tc::at<n>), tc_mem_fn(.base_range));
+
+		template<bool c_bNothrow>
+		inline auto constexpr fn_has_size = [](auto const& rng) noexcept {
+			return tc::constant<c_bNothrow ? tc::has_nothrow_size<decltype(rng.base_range())> : tc::has_size<decltype(rng.base_range())>>{};
+		};
+
+		template<typename T>
+		auto constexpr fn_size_raw = [](auto const& rng) return_MAYTHROW(
+			tc::make<T>(tc::size_raw(rng.base_range()))
+		);
+	}
+
+	namespace no_adl {
 		template<typename...>
 		struct smallest_numeric_type;
 
@@ -113,41 +167,17 @@ namespace tc {
 		template<typename... T>
 		using smallest_numeric_type_t = typename smallest_numeric_type<T...>::type;
 
-		template<typename Rng>
-		using range_difference_t = typename boost::range_difference<std::remove_cvref_t<Rng>>::type;
-
-#if defined(__clang__)
-		template<typename T>
-		using is_range_with_iterators = tc::constant<tc::range_with_iterators<T>>;
-		template<typename T>
-		using prefers_for_each_workaround = tc::constant<tc::prefers_for_each<T>>;
-#endif
-
 		template<typename T, typename ConstIndex, typename... Rng>
 		using zip_adaptor_with_generator_forwarding_tuple_t = tc::mp_transform<
 			std::add_rvalue_reference_t,
 			boost::mp11::mp_replace_at<
 				boost::mp11::mp_transform_if<
-#ifdef __clang__
-					is_range_with_iterators, // workaround Xcode14 clang segmentation fault
-#else
-					TRAITFROMCONCEPT(tc::range_with_iterators),
-#endif
+					TC_IS_RANGE_WITH_ITERATORS_WORKAROUND,
 					tc::mp_chained<std::iter_reference_t, tc::iterator_t>::template fn, 
 					tc::tuple<Rng...>
 				>,
 				ConstIndex, T
 			>
-		>;
-
-		template<typename... Rng>
-		using zip_adaptor_prefers_for_each = boost::mp11::mp_any_of<
-			boost::mp11::mp_list<std::remove_reference_t<Rng>...>,
-#ifdef __clang__
-			prefers_for_each_workaround // workaround Xcode14 clang segmentation fault
-#else
-			TRAITFROMCONCEPT(tc::prefers_for_each)
-#endif
 		>;
 
 		template<typename Rng, typename Self>
@@ -158,97 +188,92 @@ namespace tc {
 			using has_constexpr_size = tc::constant<tc::has_constexpr_size<Rng>>;
 		}
 
-		template<
-			bool HasIterator,
-			typename... Rng
-		>
-		struct [[nodiscard]] zip_adaptor {
+		template<typename... Rng>
+		struct [[nodiscard]] zip_adaptor</*HasIterator*/false, Rng...> : tc::enable_structured_bindings {
 		protected:
-			tc::tuple<tc::range_adaptor_base_range<Rng>...> m_tupleadaptbaserng;
+			TC_NO_UNIQUE_ADDRESS tc::tuple<tc::range_adaptor_base_range<Rng>...> m_tupleadaptbaserng;
 
 			template<typename Self, typename Sink, bool bReverse, typename PrefixSeq, typename SuffixSeq>
 			friend struct zip_detail::no_adl::zip_adaptor_sink;
 
 		public:
-			static auto constexpr c_nZipAdaptorFactors = sizeof...(Rng);
+			static consteval auto c_nZipAdaptorFactors() noexcept { return sizeof...(Rng); }
+			friend TC_CONSTEVAL auto prefers_for_each_impl(zip_adaptor const&) noexcept {
+				return tc::constant<(... || tc::prefers_for_each<Rng>)>{};
+			}
 
-			static constexpr std::size_t generator_index() noexcept {
-				using PureGenerator = tc::mp_find_unique_if<
-					boost::mp11::mp_list<Rng...>,
-					boost::mp11::mp_not_fn<
-#ifdef __clang__
-						is_range_with_iterators // workaround Xcode14 clang segmentation fault
-#else
-						TRAITFROMCONCEPT(tc::range_with_iterators)
-#endif
-					>::template fn
-				>;
-				if constexpr(PureGenerator::found) {
-					return PureGenerator::index;
-				} else {
-					// Heuristically select generator of range with complex iterators.
-					return boost::mp11::mp_find_if<
-						boost::mp11::mp_list<std::remove_reference_t<Rng>...>,
-#ifdef __clang__
-						prefers_for_each_workaround // workaround Xcode14 clang segmentation fault
-#else
-						TRAITFROMCONCEPT(tc::prefers_for_each)
-#endif
-					>::value % sizeof...(Rng);
-				}
+			static consteval std::size_t generator_index() noexcept
+				requires (... || tc::prefers_for_each<Rng>) // Otherwise, use generic for_each_impl(index_range)
+					&& (... || !tc::tuple_range<Rng>) // Otherwise, use generic for_each_impl(tuple_range)
+			{
+				return tc::select_generator_index<Rng...>();
 			}
 
 		public:
 			template<typename... RngRef>
-			constexpr zip_adaptor(aggregate_tag_t, RngRef&&... rng) noexcept
+			TC_DEBUGINLINE constexpr zip_adaptor(aggregate_tag_t, RngRef&&... rng) noexcept
 				: m_tupleadaptbaserng{{ {{aggregate_tag, tc_move_if_owned(rng)}}... }}
 			{}
 
-			template<tc::decayed_derived_from<zip_adaptor> Self, typename Sink>
-			friend constexpr auto for_each_impl(Self&& self, Sink&& sink) MAYTHROW {
-				zip_detail::no_adl::zip_adaptor_sink<std::remove_reference_t<Self>, tc::decay_t<Sink>, /*bReverse*/false> adaptedsink(self, tc_move_if_owned(sink)); // MAYTHROW
+			template<tc::reference_derived_from<zip_adaptor> Self, typename Sink> requires (std::remove_reference_t<Self>::generator_index() < sizeof...(Rng))
+			friend constexpr auto for_each_impl(Self&& self, Sink&& sink) noexcept(
+				noexcept(tc::for_each(
+					tc::at<generator_index()>(tc_move_if_owned(self).m_tupleadaptbaserng).base_range(),
+					std::ref(tc::as_lvalue(tc::zip_detail::no_adl::zip_adaptor_sink<std::remove_reference_t<Self>, tc::decay_t<Sink>, /*bReverse*/false>(self, tc_move_if_owned(sink))))
+				))
+			) {
+				tc::zip_detail::no_adl::zip_adaptor_sink<std::remove_reference_t<Self>, tc::decay_t<Sink>, /*bReverse*/false> adaptedsink(self, tc_move_if_owned(sink)); // MAYTHROW
 				auto const boc = tc::for_each(
-					tc::get<generator_index()>(tc_move_if_owned(self).m_tupleadaptbaserng).base_range(),
+					tc::at<generator_index()>(tc_move_if_owned(self).m_tupleadaptbaserng).base_range(),
 					std::ref(adaptedsink)
 				);  // MAYTHROW
 				_ASSERTE( tc::break_ == boc || adaptedsink.SameLength() );
 				return boc;
 			}
 
-			template<tc::decayed_derived_from<zip_adaptor> Self, typename Sink>
-			friend constexpr auto for_each_reverse_impl(Self&& self, Sink&& sink) MAYTHROW {
+			template<tc::reference_derived_from<zip_adaptor> Self, typename Sink> requires (std::remove_reference_t<Self>::generator_index() < sizeof...(Rng))
+			friend constexpr auto for_each_reverse_impl(Self&& self, Sink&& sink) noexcept(
+				noexcept(tc::for_each(
+					tc::reverse(tc::at<generator_index()>(tc_move_if_owned(self).m_tupleadaptbaserng).base_range()),
+					std::ref(tc::as_lvalue(zip_detail::no_adl::zip_adaptor_sink<std::remove_reference_t<Self>, tc::decay_t<Sink>, /*bReverse*/true>(self, tc_move_if_owned(sink))))
+				))
+			) {
 				zip_detail::no_adl::zip_adaptor_sink<std::remove_reference_t<Self>, tc::decay_t<Sink>, /*bReverse*/true> adaptedsink(self, tc_move_if_owned(sink)); // MAYTHROW
 				auto const boc = tc::for_each(
-					tc::reverse(tc::get<generator_index()>(tc_move_if_owned(self).m_tupleadaptbaserng).base_range()),
+					tc::reverse(tc::at<generator_index()>(tc_move_if_owned(self).m_tupleadaptbaserng).base_range()),
 					std::ref(adaptedsink)
 				); // MAYTHROW
 				_ASSERTE( tc::break_ == boc || adaptedsink.SameLength() );
 				return boc;
 			}
 
-			template<typename Self, std::enable_if_t<tc::decayed_derived_from<Self, zip_adaptor>>* = nullptr> // use terse syntax when Xcode supports https://cplusplus.github.io/CWG/issues/2369.html
-			friend auto range_output_t_impl(Self&&) -> boost::mp11::mp_unique<tc::mp_transform<
+			template<typename Self, std::enable_if_t<tc::reference_derived_from<Self, zip_adaptor>>* = nullptr> // use terse syntax when Xcode supports https://cplusplus.github.io/CWG/issues/2369.html
+			friend auto range_output_t_impl(Self&&) TC_UNEVALUATED -> boost::mp11::mp_unique<tc::mp_transform<
 				boost::mp11::mp_bind_back<
 					zip_adaptor_with_generator_forwarding_tuple_t,
-					tc::constant<generator_index()>,
+					tc::constant<std::remove_reference_t<Self>::generator_index()>,
 					apply_cvref_to_base_range_t<Rng, Self>...
 				>::template fn,
-				tc::range_output_t<apply_cvref_to_base_range_t<boost::mp11::mp_at_c<boost::mp11::mp_list<Rng...>, generator_index()>, Self>>
-			>> {} // unevaluated
+				tc::range_output_t<apply_cvref_to_base_range_t<tc::mp_pack_at<std::remove_reference_t<Self>::generator_index(), Rng...>, Self>>
+			>> {}
 
-		public:
-			constexpr auto size() const& MAYTHROW requires (... || tc::has_size<Rng>) && (!(... || tc::has_constexpr_size<Rng>)) {
-				return tc::all_same_element<tc::return_value>(tc::generator_range_output<std::size_t>(tc::transform(
-					tc::filter(m_tupleadaptbaserng, [](auto const& rng) noexcept {
-						return tc::constant<tc::has_size<decltype(rng.base_range())>>{};
-					}),
-					[](auto const& rng) noexcept {
-						return tc::size_raw(rng.base_range());
-					}
-				)));
+			template<tc::reference_derived_from<zip_adaptor> Self, auto n>
+				requires (... || tc::has_constexpr_size<Rng>) && (... && tc::has_at<tc::return_reference, Rng, tc::constant<n>>)
+			TC_DEBUGINLINE friend constexpr decltype(auto) at_impl(std::type_identity<tc::return_reference>, Self&& self, tc::constant<n>) noexcept {
+				return tc::tuple_transform(
+					tc_rewrap_temporary(Self, tc_unwrap_temporary(tc_move_if_owned(self)).m_tupleadaptbaserng),
+					zip_detail::fn_at_base_range<n>
+				);
 			}
 
-			constexpr auto size() const& noexcept requires (... || tc::has_constexpr_size<Rng>) {
+			constexpr auto size() const& noexcept((... || tc::has_nothrow_size<Rng>)) requires (... || tc::has_size<Rng>) && (!(... || tc::has_constexpr_size<Rng>)) {
+				return tc::all_same_element<tc::return_value>(tc::transform(
+					tc::filter(m_tupleadaptbaserng, zip_detail::fn_has_size</*c_bNothrow*/(... || tc::has_nothrow_size<Rng>)>),
+					zip_detail::fn_size_raw<smallest_numeric_type_t<decltype(tc::size_linear_raw(std::declval<Rng const&>()))...>>
+				));
+			}
+
+			TC_DEBUGINLINE static constexpr auto size() noexcept requires (... || tc::has_constexpr_size<Rng>) {
 				using sized_rng = boost::mp11::mp_front<boost::mp11::mp_filter<trait_from_concept_workaround::has_constexpr_size, boost::mp11::mp_list<Rng...>>>;
 				return tc::constexpr_size<sized_rng>;
 			}
@@ -256,143 +281,121 @@ namespace tc {
 
 		template<typename... Index>
 		struct zip_index : tc::tuple<Index...> {
-			friend bool operator==(zip_index const& lhs, zip_index const& rhs) noexcept {
-				return tc::get<0>(lhs) == tc::get<0>(rhs);
+			friend constexpr bool operator==(zip_index const& lhs, zip_index const& rhs) noexcept {
+				return tc::at<0>(lhs) == tc::at<0>(rhs);
 			}
 		};
 
 		template<typename... Rng>
-		struct [[nodiscard]] zip_adaptor<true, Rng...>
+		struct TC_EMPTY_BASES zip_adaptor_select_view_base {};
+
+		template<tc::dense_map_like... Rng>
+		struct TC_EMPTY_BASES zip_adaptor_select_view_base<Rng...>
+			: tc::dense_map_view<
+				/*Derived*/zip_adaptor<true, Rng...>,
+				// Do not zip dense_maps with different keys
+				/*Key*/tc::mp_only<boost::mp11::mp_unique<boost::mp11::mp_list<typename std::remove_reference_t<Rng>::dense_map_key_type...>>>
+			>
+		{};
+
+		template<typename... Rng>
+		struct TC_EMPTY_BASES [[nodiscard]] zip_adaptor<true, Rng...>
 			: product_index_range_adaptor<zip_adaptor, zip_index, Rng...>
+			, zip_adaptor_select_view_base<Rng...>
 		{
 		private:
-			using this_type = zip_adaptor;
+			TC_DEFINE_THIS_TYPE;
+			using distance_to_index_t = smallest_numeric_type_t<tc::distance_to_index_t<Rng>...>;
 		public:
 			using product_index_range_adaptor<zip_adaptor, zip_index, Rng...>::product_index_range_adaptor;
 
 			using typename this_type::range_iterator_from_index::tc_index;
-			using difference_type = smallest_numeric_type_t<range_difference_t<Rng>...>;
-
-			static constexpr bool c_bPrefersForEach = zip_adaptor_prefers_for_each<Rng...>::value;
 
 		private:
-			STATIC_FINAL_MOD(constexpr, begin_index)() const& noexcept -> tc_index {
-				return {tc::tuple_transform(this->m_tupleadaptbaserng, tc_mem_fn(.base_begin_index))};
-			}
+			TC_STATIC_FINAL_MOD(constexpr, begin_index)() const& return_ctor_MAYTHROW(tc_index,
+				{tc::tuple_transform(this->m_tupleadaptbaserng, zip_detail::fn_base_begin_index)}
+			)
 
-			STATIC_FINAL_MOD(constexpr, end_index)() const& noexcept -> tc_index
-				requires (... && tc::has_end_index<std::remove_reference_t<Rng>>)
-			{
-				return {tc::tuple_transform(this->m_tupleadaptbaserng, tc_mem_fn(.base_end_index))};
-			}
+			TC_STATIC_FINAL_MOD(constexpr, end_index)() const& return_specifier_MAYTHROW(
+				requires (... && tc::has_end_index<std::remove_reference_t<Rng>>),
+				tc_index{tc::tuple_transform(this->m_tupleadaptbaserng, zip_detail::fn_base_end_index)}
+			)
 
-			STATIC_FINAL_MOD(constexpr, at_end_index)(tc_index const& idx) const& noexcept -> bool {
-				auto MemberRangeAtEnd = 
-					[&](auto const nconstIndex) noexcept {
-						return tc::at_end_index(tc::get<nconstIndex()>(this->m_tupleadaptbaserng).base_range(), tc::get<nconstIndex()>(idx));
+			TC_STATIC_FINAL_MOD(constexpr, at_end_index)(tc_index const& idx) const& noexcept(
+				noexcept(tc::at_end_index(tc::at<0>(this->m_tupleadaptbaserng).base_range(), tc::at<0>(idx)))
+			) -> bool {
+				auto MemberRangeAtEnd =
+					[&](auto const nconstIndex) MAYTHROW { // return_MAYTHROW doesn't compile with gcc14
+						return tc::at_end_index(tc::at<nconstIndex()>(this->m_tupleadaptbaserng).base_range(), tc::at<nconstIndex()>(idx));
 					};
 
-				bool const bAtEnd = MemberRangeAtEnd(tc::constant<tc::explicit_cast<std::size_t>(0)>());
+				bool const bAtEnd = MemberRangeAtEnd(tc::constant<tc::make<std::size_t>(0)>());
 
-				_ASSERT(tc::all_of(
+				_ASSERTE(tc::all_of(
 					tc::make_integer_sequence<std::size_t, 1, sizeof...(Rng)>(),
-					[&](auto const nconstIndex) noexcept { return MemberRangeAtEnd(nconstIndex) == bAtEnd; }
+					[&](auto const nconstIndex) noexcept {
+						if constexpr(noexcept(tc::at_end_index(tc::at<nconstIndex()>(this->m_tupleadaptbaserng).base_range(), tc::at<nconstIndex()>(idx)))) {
+							return MemberRangeAtEnd(nconstIndex) == bAtEnd;
+						} else {
+							return true;
+						}
+					}
 				));
 
 				return bAtEnd;
 			}
 
-			STATIC_FINAL_MOD(constexpr, increment_index)(tc_index& idx) const& noexcept -> void {
+			TC_STATIC_FINAL_MOD(constexpr, increment_index)(tc_index& idx) const& return_void_MAYTHROW(
 				tc::for_each(
 					tc::zip(this->m_tupleadaptbaserng, idx),
-					[](auto&& adaptbaserng, auto& baseidx) noexcept {
-						tc::increment_index(adaptbaserng.base_range(), baseidx);
-					}
-				);
-			}
+					zip_detail::fn_increment_index
+				)
+			)
 
-			STATIC_FINAL_MOD(constexpr, decrement_index)(tc_index& idx) const& noexcept -> void
-				requires (... && tc::has_decrement_index<std::remove_reference_t<Rng>>)
-			{
+			TC_STATIC_FINAL_MOD(constexpr, decrement_index)(tc_index& idx) const& return_void_specifier_MAYTHROW(
+				requires (... && tc::has_decrement_index<std::remove_reference_t<Rng>>),
 				tc::for_each(
 					tc::zip(this->m_tupleadaptbaserng, idx),
-					[](auto&& adaptbaserng, auto& baseidx) noexcept {
-						tc::decrement_index(adaptbaserng.base_range(), baseidx);
-					}
-				);
-			}
+					zip_detail::fn_decrement_index
+				)
+			)
 
-			STATIC_FINAL_MOD(constexpr, advance_index)(tc_index& idx, difference_type d) const& noexcept -> void
-				requires (... && tc::has_advance_index<std::remove_reference_t<Rng>>)
-			{
+			TC_STATIC_FINAL_MOD(constexpr, advance_index)(tc_index& idx, distance_to_index_t d) const& return_void_specifier_MAYTHROW(
+				requires (... && tc::has_advance_index<std::remove_reference_t<Rng>>),
 				tc::for_each(
 					tc::zip(this->m_tupleadaptbaserng, idx),
-					[&](auto&& adaptbaserng, auto& baseidx) noexcept {
+					[d](auto&& adaptbaserng, auto& baseidx) noexcept {
 						tc::advance_index(adaptbaserng.base_range(), baseidx, d);
 					}
-				);
-			}
+				)
+			)
 
 			// For consistency with other functions, distance_to_index is only available if all base ranges support it - even though we only require one of the base ranges to support it.
-			STATIC_FINAL_MOD(constexpr, distance_to_index)(tc_index const& idxLhs, tc_index const& idxRhs) const& noexcept->difference_type
+			TC_STATIC_FINAL_MOD(constexpr, distance_to_index)(tc_index const& idxLhs, tc_index const& idxRhs) const& noexcept(
+				noexcept(tc::distance_to_index(tc::at<0>(this->m_tupleadaptbaserng).base_range(), tc::at<0>(idxLhs), tc::at<0>(idxRhs)))
+			) -> distance_to_index_t
 				requires (... && tc::has_distance_to_index<std::remove_reference_t<Rng>>)
 			{
-				tc_return_cast(tc::distance_to_index(tc::get<0>(this->m_tupleadaptbaserng).base_range(), tc::get<0>(idxLhs), tc::get<0>(idxRhs)));
+				tc_return_cast(tc::distance_to_index(tc::at<0>(this->m_tupleadaptbaserng).base_range(), tc::at<0>(idxLhs), tc::at<0>(idxRhs)));
 			}
 		};
 	}
-	using no_adl::zip_adaptor;
 
 	template<bool HasIterator, typename... Rng>
 	constexpr auto enable_stable_index_on_move<zip_adaptor<HasIterator, Rng...>>
 		= (tc::stable_index_on_move<Rng> && ...);
 
 	template<typename... Rng>
-	constexpr no_adl::zip_adaptor</*HasIterator*/(... && tc::range_with_iterators<Rng>), Rng...> zip(Rng&&... rng) noexcept {
+	TC_DEBUGINLINE constexpr tc::zip_adaptor</*HasIterator*/(... && tc::range_with_iterators<Rng>), Rng...> zip(Rng&&... rng) noexcept {
 		return {tc::aggregate_tag, tc_move_if_owned(rng)...};
 	}
 
-	template<typename Rng0, typename Rng1>
-	constexpr auto zip_any(Rng0&& rng0, Rng1&& rng1) noexcept {
-		return [
-			rng0_ = tc::reference_or_value<Rng0>(tc::aggregate_tag, tc_move_if_owned(rng0)),
-			rng1_ = tc::reference_or_value<Rng1>(tc::aggregate_tag, tc_move_if_owned(rng1))
-		](auto sink) MAYTHROW {
-			auto it0 = tc::begin(*rng0_);
-			auto it1 = tc::begin(*rng1_);
-
-			tc_auto_cref(it0End, tc::end(tc::as_const(*rng0_)));
-			tc_auto_cref(it1End, tc::end(tc::as_const(*rng1_)));
-			for(;;) {
-				if (it0End == it0) {
-					return tc::for_each(
-						tc::make_iterator_range(it1,it1End),
-						[&](auto&& elem) noexcept {
-							return tc::continue_if_not_break(sink, tc::tuple<std::nullopt_t, decltype(elem)>{{ {{std::nullopt}}, {{tc_move_if_owned(elem)}} }});
-						}
-					);
-				} else if (it1End == it1) {
-					return tc::for_each(
-						tc::make_iterator_range(it0,it0End),
-						[&](auto&& elem) noexcept {
-							return tc::continue_if_not_break(sink, tc::tuple<decltype(elem), std::nullopt_t>{{ {{tc_move_if_owned(elem)}}, {{std::nullopt}} }});
-						}
-					);
-				} else {
-					tc_return_if_break(tc::continue_if_not_break(sink, tc::tie(*it0, *it1)))
-					++it0;
-					++it1;
-				}
-			}
-		};
-	}
-
-	template<typename Rng> requires tc::instance_n<std::remove_reference_t<Rng>, no_adl::zip_adaptor>
-	[[nodiscard]] constexpr decltype(auto) unzip(Rng&& rng) noexcept {
+	template<typename Rng> requires tc::instance_a<std::remove_reference_t<Rng>, no_adl::zip_adaptor>
+	[[nodiscard]] TC_DEBUGINLINE constexpr decltype(auto) unzip(Rng&& rng) noexcept {
 		return std::remove_reference_t<Rng>::base_ranges(tc_move_if_owned(rng));
 	}
 
-	template<typename Rng> requires tc::instance_n<std::remove_reference_t<tc::subrange_arg_t<Rng>>, no_adl::zip_adaptor>
+	template<typename Rng> requires tc::instance_a<std::remove_reference_t<tc::subrange_arg_t<Rng>>, no_adl::zip_adaptor>
 	[[nodiscard]] constexpr auto unzip(Rng&& rng) noexcept {
 		return tc::tuple_transform(
 			tc::zip(
@@ -432,48 +435,69 @@ namespace tc {
 		- Introduce transform_adaptor::dereference_index &&
 	*/
 	template<typename RngRng>
-	auto zip_ranges(RngRng&& rngrng) noexcept { // for random access ranges
-		_ASSERT(tc::all_same_element<tc::return_bool>(tc::transform(rngrng, tc_fn(tc::size))));
+	constexpr auto zip_ranges(RngRng&& rngrng) noexcept { // for random access ranges
+		_ASSERTE(tc::all_same_element<tc::return_bool>(tc::transform(rngrng, tc_fn(tc::size))));
 		auto const n = tc::empty(rngrng) ? 0 : tc::size(tc::front(rngrng)); // Do not inline, function evaluation order undefined
 		return tc::transform(
 			tc::iota(0, n),
 			[rngrng = tc::make_reference_or_value(tc_move_if_owned(rngrng))](auto const n) noexcept {
-				// return_decltype_MAYTHROW(tc::at(rng, n)) may cause ICE on Apple clang 10
-				return tc::transform(*rngrng, [n](auto const& rng) MAYTHROW -> decltype(auto) { return tc::at(rng, n); });
+				// return_decltype_MAYTHROW(tc::at(rng, n)) triggers segmentation fault with Xcode16
+				return tc::transform(*rngrng, [n](auto const& rng) noexcept(noexcept(tc::at(rng, std::declval<std::size_t>()))) -> decltype(auto) { return tc::at(rng, n); });
 			}
 		);
+	}
+
+	namespace no_adl {
+		template<typename Sink>
+		struct enumerate_sink {
+			Sink& sink;
+			int& i;
+
+			TC_DEBUGINLINE constexpr decltype(auto) operator()(auto&& t) const& return_MAYTHROW(
+				tc::yield(sink, tc::tuple<int, decltype(t)>{i++, tc_move_if_owned(t)})
+			)
+		};
 	}
 	
 	namespace enumerate_adl {
 		template<typename Rng>
 		struct enumerate_generator_adaptor : private tc::range_adaptor_base_range<Rng> {
+		private:
 			using base_ = tc::range_adaptor_base_range<Rng>;
-			enumerate_generator_adaptor(Rng&& rng) noexcept
+		public:
+			constexpr enumerate_generator_adaptor(Rng&& rng) noexcept
 				: base_(tc::aggregate_tag, tc_move_if_owned(rng))
 			{}
 
-			template<tc::decayed_derived_from<enumerate_generator_adaptor> Self, typename Sink>
-			friend constexpr auto for_each_impl(Self&& self, Sink&& sink) MAYTHROW {
+			template<tc::reference_derived_from<enumerate_generator_adaptor> Self, typename Sink>
+			friend constexpr auto for_each_impl(Self&& self, Sink&& sink) noexcept(noexcept(tc::for_each(tc_move_if_owned(self).base_range(), no_adl::enumerate_sink<tc::decay_t<Sink>>{sink, std::declval<int&>()}))) {
 				int i = 0;
-				// return_decltype_MAYTHROW with tc_move_if_owned causes compiler segfault on Mac
-				return tc::for_each(tc_move_if_owned(self).base_range(), [&](auto&& t) noexcept(noexcept(tc_invoke(sink, (std::declval<tc::tuple<int, decltype(t)>>())))) -> decltype(auto) {
-					return tc_invoke(sink, (tc::tuple<int, decltype(t)>{i++, tc_move_if_owned(t)})); // MAYTHROW
-				});
+				return tc::for_each(tc_move_if_owned(self).base_range(), no_adl::enumerate_sink<tc::decay_t<Sink>>{sink, i});
 			}
 
-			template<typename Self, std::enable_if_t<tc::decayed_derived_from<Self, enumerate_generator_adaptor>>* = nullptr> // accept any cvref qualifiers. use terse syntax when Xcode supports https://cplusplus.github.io/CWG/issues/2369.html
-			friend auto range_output_t_impl(Self&&) -> tc::mp_transform<boost::mp11::mp_bind_front<tc::tuple, int>::template fn, tc::range_output_t<tc::no_adl::apply_cvref_to_base_range_t<Rng, Self>>> {} // unevaluated
+			template<typename Self, std::enable_if_t<tc::reference_derived_from<Self, enumerate_generator_adaptor>>* = nullptr> // accept any cvref qualifiers. use terse syntax when Xcode supports https://cplusplus.github.io/CWG/issues/2369.html
+			friend auto range_output_t_impl(Self&&) TC_UNEVALUATED -> tc::mp_transform<boost::mp11::mp_bind_front<tc::tuple, int>::template fn, tc::range_output_t<tc::no_adl::apply_cvref_to_base_range_t<Rng, Self>>> {}
 		};
-	};
+	}
+
+	template<tc::has_size Rng>
+	[[nodiscard]] constexpr auto indices(Rng&& rng) noexcept {
+		if constexpr( tc::tuple_range<Rng> && !tc::range_with_iterators<Rng> ) {
+			return tc::index_sequence_as_tuple(std::make_integer_sequence<int, tc::constexpr_size<Rng>()>());
+		} else if constexpr( tc::dense_map_like<Rng> ) {
+			return tc::all_values<typename std::remove_reference_t<Rng>::dense_map_key_type>();
+		} else {
+			return tc::iota(0, tc::size(tc_move_if_owned(rng)));
+		}
+	}
 
 	// Transform [t0, t1, ..., tn] to [(0, t0), (1, t1), ..., (n, tn)]
-	// TODO: return iterator range, if range has iterators.
 	template <typename Rng>
 	[[nodiscard]] constexpr auto enumerate(Rng&& rng) noexcept {
 		if constexpr( tc::has_size<Rng> ) {
-			auto nSize = tc::size(rng); // do not inline, evaluation order important
-			return tc::zip(tc::iota(0, nSize), tc_move_if_owned(rng));
+			return tc::zip(tc::indices(rng), tc_move_if_owned(rng));
 		} else {
+			// TODO: return forward iterator sentinel-range, if range has iterators.
 			return enumerate_adl::enumerate_generator_adaptor<Rng>(tc_move_if_owned(rng));
 		}
 	}

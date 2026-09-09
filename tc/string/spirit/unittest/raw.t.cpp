@@ -22,7 +22,7 @@ namespace {
 	BOOST_SPIRIT_DEFINE(direct_rule, indirect_rule)
 }
 
-UNITTESTDEF(x3_test_raw)
+TC_UNIT_TEST_DEFINE(x3_test_raw)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;
@@ -38,12 +38,12 @@ UNITTESTDEF(x3_test_raw)
 	BOOST_SPIRIT_ASSERT_CONSTEXPR_CTORS(raw[lit('x')]);
 
 	{
-		boost::iterator_range<char const*> range;
+		tc::span<char const> range;
 		std::string str;
 		_ASSERT((test_attr("spirit_test_123", raw[alpha >> *(alnum | lit('_'))], range)));
 		_ASSERT((std::string(range.begin(), range.end()) == "spirit_test_123"));
 		_ASSERT((test_attr("  spirit", raw[*alpha], range, space)));
-		_ASSERT((range.size() == 6));
+		_ASSERT((tc::size(range) == 6));
 	}
 
 	{
@@ -57,27 +57,27 @@ UNITTESTDEF(x3_test_raw)
 	}
 
 	{
-		boost::iterator_range<char const*> range;
+		tc::span<char const> range;
 		_ASSERT((test("x", raw[alpha])));
 		_ASSERT((test_attr("x", raw[alpha], range)));
 		_ASSERT((test_attr("x", raw[alpha] >> eps, range)));
 	}
 
 	{
-		boost::iterator_range<char const*> range;
+		tc::span<char const> range;
 		_ASSERT((test("x", raw[alpha][ ([&](auto& ctx){ range = _attr(ctx); }) ])));
-		_ASSERT(range.size() == 1 && *range.begin() == 'x');
+		_ASSERT(tc::size(range) == 1 && *range.begin() == 'x');
 	}
 
 	{
-		boost::iterator_range<char const*> range;
+		tc::span<char const> range;
 		_ASSERT((test("x123x", lit('x') >> raw[+digit] >> lit('x'))));
 		_ASSERT((test_attr("x123x", lit('x') >> raw[+digit] >> lit('x'), range)));
 		_ASSERT((std::string(range.begin(), range.end()) == "123"));
 	}
 
 	{
-		using range = boost::iterator_range<std::string::iterator>;
+		using range = tc::slice_t<std::string&>;
 		boost::variant<int, range> attr;
 
 		std::string str("test");
@@ -88,7 +88,7 @@ UNITTESTDEF(x3_test_raw)
 	}
 
 	{
-		std::vector<boost::iterator_range<std::string::iterator>> attr;
+		std::vector<tc::slice_t<std::string&>> attr;
 		std::string str("123abcd");
 		parse(str.begin(), str.end()
 		  , (raw[int_] >> raw[*char_])
@@ -100,7 +100,7 @@ UNITTESTDEF(x3_test_raw)
 	}
 
 	{
-		std::pair<int, boost::iterator_range<std::string::iterator>> attr;
+		std::pair<int, tc::slice_t<std::string&>> attr;
 		std::string str("123abcd");
 		parse(str.begin(), str.end()
 		  , (int_ >> raw[*char_])
@@ -112,14 +112,14 @@ UNITTESTDEF(x3_test_raw)
 
 	{
 		// test with simple rule
-		boost::iterator_range<char const*> range;
+		tc::span<char const> range;
 		_ASSERT((test_attr("123", raw[direct_rule], range)));
 		_ASSERT((std::string(range.begin(), range.end()) == "123"));
 	}
 
 	{
 		// test with complex rule
-		boost::iterator_range<char const*> range;
+		tc::span<char const> range;
 		_ASSERT((test_attr("123", raw[indirect_rule], range)));
 		_ASSERT((std::string(range.begin(), range.end()) == "123"));
 	}

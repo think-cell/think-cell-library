@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -14,16 +13,13 @@
 #define TEST_ENUM(offset, constants, underlying) \
 	namespace { namespace BOOST_PP_CAT(enum_test_, __COUNTER__) { \
 		TC_DEFINE_ENUM_WITH_OFFSET(Enum, en, offset, constants); \
-		static_assert( std::is_signed<std::underlying_type_t<Enum>>::value ); \
+		static_assert( tc::is_signed<std::underlying_type_t<Enum>>::value ); \
 		STATICASSERTEQUAL( sizeof(std::underlying_type_t<Enum>), sizeof(underlying) ); \
 		STATICASSERTEQUAL( tc::to_underlying(tc::contiguous_enum<Enum>::begin()), offset ); \
 		STATICASSERTEQUAL( tc::to_underlying(tc::contiguous_enum<Enum>::end()), offset + BOOST_PP_SEQ_SIZE(constants) ); \
 	} }
 
-#ifdef __clang__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused" // unused functions/variables defined in unnamed namespace
-#endif
+tc_disable_warnings_begin(((CLANG)(-Wunused))) // unused functions/variables defined in unnamed namespace
 
 TEST_ENUM(0, (a), std::int8_t);
 TEST_ENUM(126, (a), std::int8_t);
@@ -47,9 +43,9 @@ TEST_ENUM(0, CONSTANTS192, std::int16_t);
 
 namespace {
 TC_DEFINE_ENUM_WITH_OFFSET(ETest, etest, 1234, (A)(B)(C)(D)(E)(F));
-constexpr auto etestEND = tc::contiguous_enum<ETest>::end();
+auto constexpr etestEND = tc::contiguous_enum<ETest>::end();
 
-UNITTESTDEF(enumset_index_inc_dec) {
+TC_STATIC_UNIT_TEST_DEFINE(enumset_index_inc_dec) {
 	tc::enumset<ETest> setetest;
 	setetest |= etestB;
 	setetest |= etestC;
@@ -67,6 +63,4 @@ UNITTESTDEF(enumset_index_inc_dec) {
 }
 
 }
-#ifdef __clang__
-#pragma clang diagnostic pop
-#endif
+tc_disable_warnings_end

@@ -9,7 +9,7 @@
 #include "uint.hpp"
 #include "../x3.hpp"
 
-UNITTESTDEF(x3_test_uint1)
+TC_UNIT_TEST_DEFINE(x3_test_uint1)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;
@@ -91,7 +91,7 @@ UNITTESTDEF(x3_test_uint1)
 
 		_ASSERT(test("abcdef12", hex));
 		_ASSERT(test_attr("abcdef12", hex, u));
-		_ASSERT(u == 0xabcdef12);
+		_ASSERT(u == 0xABCDEF12);
 
 		_ASSERT(test(max_hex, hex));
 		_ASSERT(test_attr(max_hex, hex, u));

@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -17,13 +16,17 @@ namespace tc
 		struct[[maybe_unused]] SRestrictSizeDummy {
 		};
 
-#ifdef _CHECKS
+#ifdef TC_CHECKS
 		template< typename Rng >
 		struct[[maybe_unused]] SRestrictSize {
-			explicit constexpr SRestrictSize(Rng const& rng, typename boost::range_size<Rng>::type nSizeMin, typename boost::range_size<Rng>::type nSizeMax) noexcept
+		private:
+			using size_type = decltype(tc::size_raw(std::declval<Rng const&>()));
+
+		public:
+			explicit constexpr SRestrictSize(Rng const& rng, size_type const nSizeMin, size_type const nSizeMax) noexcept
 				: m_rng(rng)
-				, m_nSizeMin(tc_move(nSizeMin))
-				, m_nSizeMax(tc_move(nSizeMax)) {
+				, m_nSizeMin(nSizeMin)
+				, m_nSizeMax(nSizeMax) {
 			}
 
 			constexpr ~SRestrictSize() {
@@ -34,21 +37,21 @@ namespace tc
 
 		private:
 			Rng const& m_rng;
-			typename boost::range_size<Rng>::type m_nSizeMin;
-			typename boost::range_size<Rng>::type m_nSizeMax;
+			size_type m_nSizeMin, m_nSizeMax;
 		};
 #endif
 	}
 
-	template< typename Rng >
-	constexpr auto restrict_size_decrement(Rng const& rng, typename boost::range_size<Rng>::type nDecrementMin, typename boost::range_size<Rng>::type nDecrementMax) {
-#ifdef _CHECKS
+	template<typename Rng>
+	constexpr auto restrict_size_decrement(Rng const& rng, auto const nDecrementMin, auto const nDecrementMax) noexcept {
+#ifdef TC_CHECKS
 		if constexpr (tc::has_size<Rng const&>) {
+			using size_type = decltype(tc::size_raw(std::declval<Rng const&>()));
 			auto const nSize = tc::size(rng);
 			return no_adl::SRestrictSize<Rng>(
 				rng,
-				nDecrementMax < nSize ? nSize - nDecrementMax : tc::explicit_cast<typename boost::range_size<Rng>::type>(0),
-				nDecrementMin < nSize ? nSize - nDecrementMin : tc::explicit_cast<typename boost::range_size<Rng>::type>(0)
+				tc_conditional_prvalue_as_val(nDecrementMax < nSize, tc::make<size_type>(nSize - nDecrementMax), tc::make<size_type>(0)),
+				tc_conditional_prvalue_as_val(nDecrementMin < nSize, tc::make<size_type>(nSize - nDecrementMin), tc::make<size_type>(0))
 			);
 		} else
 #endif
@@ -58,7 +61,7 @@ namespace tc
 	}
 
 	template< typename Rng >
-	constexpr auto restrict_size_decrement(Rng const& rng) {
+	TC_DEBUGINLINE constexpr auto restrict_size_decrement(Rng const& rng) noexcept {
 		return restrict_size_decrement(rng, 1, 1);
 	}
 

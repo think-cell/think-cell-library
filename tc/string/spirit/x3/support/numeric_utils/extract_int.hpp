@@ -19,7 +19,7 @@ namespace boost { namespace spirit { namespace x3
 	///////////////////////////////////////////////////////////////////////////
 	template <typename Iterator>
 	inline bool
-	extract_sign(Iterator& first, Iterator const& last)
+	extract_sign(Iterator& first, auto const& last)
 	{
 		(void)last;                  // silence unused warnings
 		BOOST_ASSERT(first != last); // precondition
@@ -47,7 +47,7 @@ namespace boost { namespace spirit { namespace x3
 			"Error Unsupported Radix");
 
 		template <typename Iterator>
-		inline static bool call(Iterator& first, Iterator const& last, T& attr)
+		inline static bool call(Iterator& first, auto const& last, T& attr)
 		{
 			if (first == last)
 				return false;
@@ -71,7 +71,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 
 		template <typename Iterator, typename Attribute>
-		inline static bool call(Iterator& first, Iterator const& last, Attribute& attr_)
+		inline static bool call(Iterator& first, auto const& last, Attribute& attr_)
 		{
 			// this case is called when Attribute is not T
 			T attr;
@@ -96,7 +96,7 @@ namespace boost { namespace spirit { namespace x3
 			"Error Unsupported Radix");
 
 		template <typename Iterator>
-		inline static bool call(Iterator& first, Iterator const& last, T& attr)
+		inline static bool call(Iterator& first, auto const& last, T& attr)
 		{
 			if (first == last)
 				return false;
@@ -125,7 +125,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 
 		template <typename Iterator, typename Attribute>
-		inline static bool call(Iterator& first, Iterator const& last, Attribute& attr_)
+		inline static bool call(Iterator& first, auto const& last, Attribute& attr_)
 		{
 			// this case is called when Attribute is not T
 			T attr;

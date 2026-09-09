@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -10,6 +9,7 @@
 #include "invoke.h"
 #include "casts.h"
 #include "../tuple.h"
+#include "../range/range_return.h"
 
 namespace {
 	template <typename ... ExpectedArgs>
@@ -18,7 +18,7 @@ namespace {
 
 		template <typename ... Args>
 		int&& /* we return an rvalue reference, otherwise invoke would not give us temporaries */ operator()(Args&&...) const noexcept {
-			([]{ STATICASSERTSAME(ExpectedArgs&&, Args&&); }(), ...);
+			(([]{ static_assert(std::same_as<ExpectedArgs&&, Args&&>); }()), ...);
 			return tc_move(foo);
 		}
 	};
@@ -33,7 +33,7 @@ namespace {
 		);
 
 		tc_invoke(
-			(test_arguments<tc::temporary<tc::tuple<>, 1>, tc::temporary<tc::tuple<int>, 1>, tc::tuple<int>&, tc::temporary<tc::tuple<int&>, 1>>{}), 
+			(test_arguments<tc::tuple<>, tc::temporary<tc::tuple<int>, 1>, tc::tuple<int>&, tc::temporary<tc::tuple<int&>, 1>>{}),
 			tc::make_tuple(), tc::make_tuple(0), tpl, tc::tie(i)
 		);
 
@@ -49,7 +49,9 @@ namespace {
 	}
 
 	[[maybe_unused]] void static_tests_invoke() noexcept {
-		tc_static_auto_constexpr_lambda(rvalue_sink) = [](int, double&&, char const&) noexcept {};
+		int array[1] = {0};
+
+		static auto constexpr rvalue_sink = [](int, double&&, char const&) noexcept {};
 		static_assert(!tc::invocable<decltype(rvalue_sink), int, double&, char>);
 		static_assert(!tc::invocable<decltype(rvalue_sink), tc::tuple<int, double&, char>>);
 
@@ -57,8 +59,9 @@ namespace {
 		tc_invoke(rvalue_sink, tc::make_tuple(0, 0., 'a'));
 		tc_invoke(rvalue_sink, tc::make_tuple(0, 0.), 'a');
 		tc_invoke(rvalue_sink, tc::make_tuple(0, tc::make_tuple(tc::make_tuple(0.), 'a')));
+		tc_invoke(rvalue_sink, array, 0., 'a');
 
-		tc_static_auto_constexpr_lambda(lvalue_sink) = [](int, double&, char const&) noexcept {};
+		static auto constexpr lvalue_sink = [](int, double&, char const&) noexcept {};
 		static_assert(!tc::invocable<decltype(lvalue_sink), int, double, char>);
 		static_assert(!tc::invocable<decltype(lvalue_sink), tc::tuple<int, double, char>>);
 		static_assert(!tc::invocable<decltype(lvalue_sink), tc::tuple<int&&, double&&, char&&>>);
@@ -70,16 +73,17 @@ namespace {
 		tc_invoke(lvalue_sink, tc::tie(a0, a1, a2));
 		tc_invoke(lvalue_sink, tc::tie(a0, a1), a2);
 		tc_invoke(lvalue_sink, tc::tie(a0, tc::tie(tc::tie(a1), a2)));
+		tc_invoke(lvalue_sink, array, a1, a2);
 	}
 
 	[[maybe_unused]] void static_tests_apply() noexcept {
 		// We need the lambda to test tc_apply without any arguments - the macro requires at least one.
-		tc_static_auto_constexpr_lambda(apply) = [](auto fn, auto&& ... args) noexcept {
+		static auto constexpr apply = [](auto fn, auto&&... args) noexcept {
 			tc_apply_pack(fn, tc_move_if_owned(args));
 		};
 
-		apply([](auto const& ... args) noexcept { STATICASSERTEQUAL(sizeof...(args), 4); }, tc::make_tuple(0, tc::make_tuple(1, 2), 3), 4);
-		apply([]{});
-		apply([]{}, tc::make_tuple(), tc::make_tuple());
+		apply([](auto const&... args) noexcept { STATICASSERTEQUAL(sizeof...(args), 4); }, tc::make_tuple(0, tc::make_tuple(1, 2), 3), tc::make_tuple(4));
+		apply([] noexcept {});
+		apply([] noexcept {}, tc::make_tuple(), tc::make_tuple());
 	}
 }

@@ -20,7 +20,7 @@ namespace boost { namespace spirit { namespace x3
 		static bool const has_attribute = false;
 
 		template <typename Iterator, typename Context, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		 , Context const& context, unused_type, Attribute& /*attr*/) const
 		{
 			x3::skip_over(first, last, context);
@@ -49,7 +49,7 @@ namespace boost { namespace spirit { namespace x3
 		result_type operator()(eol_parser const &) const { return "eol"; }
 	};
 
-	constexpr auto eol = eol_parser{};
+	inline constexpr auto eol = eol_parser{};
 }}}
 
 #endif

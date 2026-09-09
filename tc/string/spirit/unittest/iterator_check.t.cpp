@@ -14,7 +14,7 @@
 #include <string>
 #include <functional>
 
-UNITTESTDEF(x3_test_iterator_check)
+TC_UNIT_TEST_DEFINE(x3_test_iterator_check)
 {
 	using boost::adaptors::transform;
 	using boost::spirit::x3::raw;
@@ -37,9 +37,9 @@ UNITTESTDEF(x3_test_iterator_check)
 	}
 
 	{
-		boost::iterator_range<decltype(boost::begin(rng))> str;
+		tc::slice_t<decltype(rng) const&> str;
 		_ASSERT((parse(boost::begin(rng), boost::end(rng), raw[+upper >> eoi], str)));
-		_ASSERT((boost::equal(std::string("ABCDE"), str)));
+		_ASSERT((tc::equal(std::string("ABCDE"), str)));
 	}
 
 	{

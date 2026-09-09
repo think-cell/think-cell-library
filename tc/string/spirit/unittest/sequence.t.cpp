@@ -14,7 +14,7 @@
 #include <string>
 #include <iostream>
 
-UNITTESTDEF(x3_test_sequence)
+TC_UNIT_TEST_DEFINE(x3_test_sequence)
 {
 	using boost::spirit::x3::unused_type;
 

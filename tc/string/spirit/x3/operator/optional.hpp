@@ -33,7 +33,7 @@ namespace boost { namespace spirit { namespace x3
 		// Attribute is a container
 		template <typename Iterator, typename Context
 		  , typename RContext, typename Attribute>
-		bool parse_subject(Iterator& first, Iterator const& last
+		bool parse_subject(Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr
 		  , traits::container_attribute) const
 		{
@@ -45,7 +45,7 @@ namespace boost { namespace spirit { namespace x3
 		// Attribute is an optional
 		template <typename Iterator, typename Context
 		  , typename RContext, typename Attribute>
-		bool parse_subject(Iterator& first, Iterator const& last
+		bool parse_subject(Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr
 		  , traits::optional_attribute) const
 		{

@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -8,6 +7,7 @@
 
 #include "assert_defs.h"
 #include "casts.h"
+#include "compare_fwd.h"
 #include "../unittest.h"
 
 #include <utility>
@@ -17,10 +17,10 @@ namespace {
 		int value;
 		tc::temporary<int, 0> tmp(value);
 
-		STATICASSERTSAME(decltype(tc::as_const(value)), int const&);
-		STATICASSERTSAME(decltype(tc::as_const(tmp)), int const&);
-		STATICASSERTSAME(decltype(tc::as_const(0)), int&&);
-		STATICASSERTSAME(decltype(tc::as_const(tc::temporary<int, 0>(0))), TC_FWD(tc::temporary<int, 0>&&));
+		static_assert(std::same_as<decltype(tc::as_const(value)), int const&>);
+		static_assert(std::same_as<decltype(tc::as_const(tmp)), int const&>);
+		static_assert(std::same_as<decltype(tc::as_const(0)), int&&>);
+		static_assert(std::same_as<decltype(tc::as_const(tc::temporary<int, 0>(0))), tc::temporary<int, 0>&&>);
 	}
 }
 
@@ -29,11 +29,17 @@ namespace {
 	struct derived final : base{};
 }
 
-UNITTESTDEF(DerivedCastTests) {
+TC_UNIT_TEST_DEFINE(DerivedCastTests) {
 	base b;
 	derived& d = tc::derived_cast<derived>(b);
 	_ASSERTEQUAL(std::addressof(b), std::addressof(d));
 
 	derived&& drref = tc::derived_cast<derived>(tc_move_if_owned(b));
 	_ASSERTEQUAL(std::addressof(b), std::addressof(drref));
+}
+
+TC_STATIC_UNIT_TEST_DEFINE(underlying_weak_ordering) {
+	_ASSERTEQUAL(tc::to_underlying(std::weak_ordering::less), -1);
+	_ASSERTEQUAL(tc::to_underlying(std::weak_ordering::equivalent), 0);
+	_ASSERTEQUAL(tc::to_underlying(std::weak_ordering::greater), 1);
 }

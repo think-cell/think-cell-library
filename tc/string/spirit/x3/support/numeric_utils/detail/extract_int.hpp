@@ -57,22 +57,22 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 	struct digits2_to_n;
 
 // lookup table for log2(x) : 2 <= x <= 36
-#define BOOST_SPIRIT_X3_LOG2 (#error)(#error)                                   \
-		(1000000)(1584960)(2000000)(2321920)(2584960)(2807350)                  \
-		(3000000)(3169920)(3321920)(3459430)(3584960)(3700430)                  \
-		(3807350)(3906890)(4000000)(4087460)(4169920)(4247920)                  \
-		(4321920)(4392310)(4459430)(4523560)(4584960)(4643850)                  \
-		(4700430)(4754880)(4807350)(4857980)(4906890)(4954190)                  \
-		(5000000)(5044390)(5087460)(5129280)(5169925)                           \
+#define BOOST_SPIRIT_X3_LOG2 (#error)(#error) \
+		(1000000)(1584960)(2000000)(2321920)(2584960)(2807350) \
+		(3000000)(3169920)(3321920)(3459430)(3584960)(3700430) \
+		(3807350)(3906890)(4000000)(4087460)(4169920)(4247920) \
+		(4321920)(4392310)(4459430)(4523560)(4584960)(4643850) \
+		(4700430)(4754880)(4807350)(4857980)(4906890)(4954190) \
+		(5000000)(5044390)(5087460)(5129280)(5169925) \
 	/***/
 
-#define BOOST_PP_LOCAL_MACRO(Radix)                                             \
-	template <int Digits> struct digits2_to_n<Digits, Radix>                    \
-	{                                                                           \
-		BOOST_STATIC_CONSTANT(int, value = static_cast<int>(                    \
-			(Digits * 1000000) /                                                \
-				BOOST_PP_SEQ_ELEM(Radix, BOOST_SPIRIT_X3_LOG2)));               \
-	};                                                                          \
+#define BOOST_PP_LOCAL_MACRO(Radix) \
+	template <int Digits> struct digits2_to_n<Digits, Radix> \
+	{ \
+		BOOST_STATIC_CONSTANT(int, value = static_cast<int>( \
+			(Digits * 1000000) / \
+				BOOST_PP_SEQ_ELEM(Radix, BOOST_SPIRIT_X3_LOG2))); \
+	}; \
 	/***/
 
 #define BOOST_PP_LOCAL_LIMITS (2, 36)
@@ -279,15 +279,15 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 	///////////////////////////////////////////////////////////////////////////
 	//  extract_int: main code for extracting integers
 	///////////////////////////////////////////////////////////////////////////
-#define SPIRIT_NUMERIC_INNER_LOOP(z, x, data)                                   \
-		if (!check_max_digits<MaxDigits>::call(count + leading_zeros)           \
-			|| it == last)                                                      \
-			break;                                                              \
-		ch = *it;                                                               \
-		if (!radix_check::is_valid(ch) || !extractor::call(ch, count, val))     \
-			break;                                                              \
-		++it;                                                                   \
-		++count;                                                                \
+#define SPIRIT_NUMERIC_INNER_LOOP(z, x, data) \
+		if (!check_max_digits<MaxDigits>::call(count + leading_zeros) \
+			|| it == last) \
+			break; \
+		ch = *it; \
+		if (!radix_check::is_valid(ch) || !extractor::call(ch, count, val)) \
+			break; \
+		++it; \
+		++count; \
 	/**/
 
 	template <
@@ -306,14 +306,12 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		inline static bool
 		parse_main(
 			Iterator& first
-		  , Iterator const& last
+		  , auto const& last
 		  , Attribute& attr)
 		{
 			typedef radix_traits<Radix> radix_check;
 			typedef int_extractor<Radix, Accumulator, MaxDigits> extractor;
-			typedef typename
-				std::iterator_traits<Iterator>::value_type
-			char_type;
+			typedef std::iter_value_t<Iterator> char_type;
 
 			Iterator it = first;
 			std::size_t leading_zeros = 0;
@@ -358,7 +356,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		inline static bool
 		parse(
 			Iterator& first
-		  , Iterator const& last
+		  , auto const& last
 		  , unused_type)
 		{
 			T n = 0; // must calculate value to detect over/underflow
@@ -369,7 +367,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		inline static bool
 		parse(
 			Iterator& first
-		  , Iterator const& last
+		  , auto const& last
 		  , Attribute& attr)
 		{
 			return parse_main(first, last, attr);
@@ -381,16 +379,16 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 	//  extract_int: main code for extracting integers
 	//  common case where MinDigits == 1 and MaxDigits = -1
 	///////////////////////////////////////////////////////////////////////////
-#define SPIRIT_NUMERIC_INNER_LOOP(z, x, data)                                   \
-		if (it == last)                                                         \
-			break;                                                              \
-		ch = *it;                                                               \
-		if (!radix_check::is_valid(ch))                                         \
-			break;                                                              \
-		if (!extractor::call(ch, count, val))                                   \
-			return false;                                                       \
-		++it;                                                                   \
-		++count;                                                                \
+#define SPIRIT_NUMERIC_INNER_LOOP(z, x, data) \
+		if (it == last) \
+			break; \
+		ch = *it; \
+		if (!radix_check::is_valid(ch)) \
+			break; \
+		if (!extractor::call(ch, count, val)) \
+			return false; \
+		++it; \
+		++count; \
 	/**/
 
 	template <typename T, unsigned Radix, typename Accumulator, bool Accumulate>
@@ -405,14 +403,12 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		inline static bool
 		parse_main(
 			Iterator& first
-		  , Iterator const& last
+		  , auto const& last
 		  , Attribute& attr)
 		{
 			typedef radix_traits<Radix> radix_check;
 			typedef int_extractor<Radix, Accumulator, -1> extractor;
-			typedef typename
-				std::iterator_traits<Iterator>::value_type
-			char_type;
+			typedef std::iter_value_t<Iterator> char_type;
 
 			Iterator it = first;
 			std::size_t count = 0;
@@ -472,7 +468,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		inline static bool
 		parse(
 			Iterator& first
-		  , Iterator const& last
+		  , auto const& last
 		  , unused_type)
 		{
 			T n = 0; // must calculate value to detect over/underflow
@@ -483,7 +479,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		inline static bool
 		parse(
 			Iterator& first
-		  , Iterator const& last
+		  , auto const& last
 		  , Attribute& attr)
 		{
 			return parse_main(first, last, attr);

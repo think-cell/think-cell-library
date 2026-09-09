@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -9,7 +8,7 @@
 #pragma once
 
 #include "../base/assert_defs.h"
-#include "../base/explicit_cast.h"
+#include "../base/make.h"
 #include "../base/integer.h"
 #include "../base/type_traits.h"
 #include "../base/generic_macros.h"
@@ -17,19 +16,11 @@
 #include "../base/renew.h"
 #include "../container/container_traits.h"
 #include "../range/meta.h"
+#include "for_each.h"
 
 #include <limits>
 
 namespace tc {
-	// forward definitions
-	namespace size_proxy_adl {
-		template< typename T > struct size_proxy;
-	}
-	using size_proxy_adl::size_proxy;
-
-	template< typename T >
-	[[nodiscard]] constexpr auto make_size_proxy(T t) noexcept;
-
 	////////////////////////////////
 	// tc::size_proxy in ADL barrier
 	namespace size_proxy_adl {
@@ -37,29 +28,34 @@ namespace tc {
 		struct size_proxy final {
 			static_assert(tc::actual_integer<T> && tc::decayed<T>);
 		private:
-			constexpr void AssertInvariant() & noexcept {
+			constexpr void AssertInvariant() const& noexcept {
 				// npos should only be represented by a signed number. Otherwise casts to (larger) unsigned types may not preserve npos as static_cast<T>(-1)
-				_ASSERTE( static_cast<T>(-1)==m_t ? std::is_signed<T>::value : 0<=m_t );
+				if constexpr( tc::is_signed<T>::value ) {
+					_ASSERTE( -1 <= m_t );
+				} else if constexpr( 1 < sizeof(T) ) { // unsigned char(0xFF) is legitimate size and not npos
+					_ASSERTE( m_t < static_cast<T>(-1) );
+				}
 			}
 		public:
 			T m_t;
 			constexpr size_proxy() noexcept : m_t() {
 				AssertInvariant();
 			}
-			constexpr explicit size_proxy(T t) noexcept : m_t(t) {
+
+			constexpr explicit size_proxy(tc::actual_integer auto const n) noexcept
+				: tc_member_init(m_t, n)
+			{
 				AssertInvariant();
 			}
 
 			template<typename S>
 			constexpr explicit size_proxy(size_proxy<S> const& other) noexcept
-				: tc_member_init( m_t, other.m_t )
-			{
-				AssertInvariant();
-			}
+				: size_proxy(other.m_t)
+			{}
 
 			template< typename S >
 			size_proxy& operator=(S&& s) & noexcept {
-				tc::assign_explicit_cast(m_t,tc_move_if_owned(s));
+				tc::assign(m_t,tc_move_if_owned(s));
 				AssertInvariant();
 				return *this;
 			}
@@ -67,7 +63,7 @@ namespace tc {
 #pragma push_macro("CONVERT")
 #define CONVERT( S ) \
 			constexpr operator S() const& noexcept { \
-				_ASSERTE(  /*good idea to require signed?*/ std::is_signed<S>::value && static_cast<T>(-1)==m_t || tc::as_unsigned(m_t)<=tc::as_unsigned(std::numeric_limits<S>::max()) ); \
+				_ASSERTE(  /*good idea to require signed?*/ tc::is_signed<S>::value && static_cast<T>(-1)==m_t || tc::as_unsigned(m_t)<=tc::as_unsigned(std::numeric_limits<S>::max()) ); \
 				return static_cast<S>(m_t); \
 			}
 			
@@ -92,14 +88,38 @@ namespace tc {
 				return size_proxy<U>(tc::implicit_cast<U>(*this));
 			}
 
+			TC_DEBUGINLINE constexpr size_proxy& operator++() & noexcept {
+				++m_t;
+				return *this;
+			}
+			TC_DEBUGINLINE constexpr size_proxy operator++(int) & noexcept {
+				auto result = *this;
+				++m_t;
+				return result;
+			}
+
+			TC_DEBUGINLINE constexpr size_proxy& operator--() & noexcept {
+				--m_t;
+				return *this;
+			}
+			TC_DEBUGINLINE constexpr size_proxy operator--(int) & noexcept {
+				auto result = *this;
+				--m_t;
+				return result;
+			}
+
 #pragma push_macro("COMPARISON_OPERATOR")
 #define COMPARISON_OPERATOR( return_type, op ) \
 			template< tc::actual_integer S > \
 			friend constexpr return_type operator op( size_proxy const& lhs, S const& rhs ) noexcept { \
 				return tc::prepare_argument< T,S >(lhs.m_t) op tc::prepare_argument< T,S >(rhs); \
 			} \
+			template< tc::actual_integer auto s > \
+			friend constexpr return_type operator op( size_proxy const& lhs, tc::constant<s>) noexcept { \
+				return lhs op s; \
+			} \
 			template< typename S > \
-			friend constexpr return_type operator op( size_proxy const& lhs, size_proxy<S> const& rhs ) noexcept { \
+			TC_DEBUGINLINE friend constexpr return_type operator op( size_proxy const& lhs, size_proxy<S> const& rhs ) noexcept { \
 				return lhs op rhs.m_t; \
 			}
 
@@ -112,7 +132,7 @@ namespace tc {
 #define operator_size_proxy( op ) \
 		template< \
 			typename Lhs, tc::actual_integer Rhs \
-		> constexpr auto operator op( size_proxy<Lhs> const& lhs, Rhs const& rhs ) \
+		> TC_DEBUGINLINE constexpr auto operator op( size_proxy<Lhs> const& lhs, Rhs const& rhs ) \
 		return_decltype_MAYTHROW( \
 			make_size_proxy( lhs.m_t op rhs ) \
 		) \
@@ -120,16 +140,16 @@ namespace tc {
 			tc::actual_arithmetic Lhs, typename Rhs \
 		> constexpr auto operator op( Lhs const& lhs, size_proxy<Rhs> const& rhs ) \
 		return_decltype_MAYTHROW( \
-			tc::explicit_cast<Lhs>(lhs op rhs.m_t) \
+			tc::make<Lhs>(lhs op rhs.m_t) \
 		) \
 		template< \
 			typename Lhs, typename Rhs, \
 			std::enable_if_t<!tc::actual_arithmetic<Lhs>>* = nullptr \
-		> constexpr auto operator op( Lhs const& lhs, size_proxy<Rhs> const& rhs ) \
+		> TC_DEBUGINLINE constexpr auto operator op( Lhs const& lhs, size_proxy<Rhs> const& rhs ) \
 		return_decltype_MAYTHROW( \
 			lhs op rhs.m_t \
 		) \
-		template< typename Lhs, typename Rhs > constexpr auto operator op( size_proxy<Lhs> const& lhs, size_proxy<Rhs> const& rhs ) \
+		template< typename Lhs, typename Rhs > TC_DEBUGINLINE constexpr auto operator op( size_proxy<Lhs> const& lhs, size_proxy<Rhs> const& rhs ) \
 		return_decltype_MAYTHROW( \
 			make_size_proxy( lhs.m_t op rhs.m_t ) \
 		)
@@ -140,11 +160,20 @@ namespace tc {
 		operator_size_proxy(/ )
 		operator_size_proxy(%)
 #pragma pop_macro("operator_size_proxy")
+
+		template<tc::actual_integer Lhs, typename Rhs>
+		TC_DEBUGINLINE constexpr auto operator<<(Lhs const& lhs, size_proxy<Rhs> const& rhs) return_decltype_MAYTHROW(
+			lhs << rhs.m_t
+		)
+		template<tc::actual_integer Lhs, typename Rhs>
+		TC_DEBUGINLINE constexpr auto operator>>(Lhs const& lhs, size_proxy<Rhs> const& rhs) return_decltype_MAYTHROW(
+			lhs >> rhs.m_t
+		)
 		
 #pragma push_macro("assign_operator_size_proxy")
 #define assign_operator_size_proxy( assign_op, op ) \
 		template< typename Lhs, typename Rhs> \
-		constexpr Lhs& operator assign_op ( Lhs& lhs, size_proxy<Rhs> const& rhs ) noexcept { \
+		TC_DEBUGINLINE constexpr Lhs& operator assign_op ( Lhs& lhs, size_proxy<Rhs> const& rhs ) noexcept { \
 			if constexpr( std::integral<Lhs> ) { \
 				lhs=tc:: op (tc::as_const(lhs),rhs.m_t); \
 			} else { \
@@ -158,24 +187,14 @@ namespace tc {
 #pragma pop_macro("assign_operator_size_proxy")
 
 		template< tc::actual_integer Lhs, typename Rhs >
-		Lhs& operator %= ( Lhs& lhs, size_proxy<Rhs> const& rhs ) noexcept {
+		Lhs& operator%=( Lhs& lhs, size_proxy<Rhs> const& rhs ) noexcept {
 			lhs%=rhs.m_t;
 			return lhs;
 		}
 	}
 
 	template< typename T >
-	[[nodiscard]] constexpr auto make_size_proxy(T t) noexcept {
-		if constexpr( tc::actual_integer<T> ) {
-			return size_proxy<T>(t);
-		} else {
-			static_assert( tc::instance<T, size_proxy> );
-			return t;
-		}
-	}
-
-	template< typename T >
-	[[nodiscard]] constexpr auto unmake_size_proxy(T t) noexcept {
+	[[nodiscard]] TC_DEBUGINLINE constexpr auto unmake_size_proxy(T t) noexcept {
 		if constexpr( tc::instance<T, size_proxy> ) {
 			return t.m_t;
 		} else {
@@ -185,93 +204,56 @@ namespace tc {
 	}
 
 	namespace no_adl {
-		template <typename T0, typename T1>
+		template<typename T0, typename T1>
 		using size_proxy_common_type = tc::size_proxy<tc::common_type_t<T0, T1>>;
 
-		template <tc::actual_integer T0, tc::actual_integer T1>
-		struct common_type_decayed_impl<tc::size_proxy<T0>, tc::size_proxy<T1>> : boost::mp11::mp_defer<size_proxy_common_type, T0, T1> {};
+		template<tc::actual_integer T0, tc::actual_integer T1, template<typename> typename T0Qual, template<typename> typename T1Qual>
+		struct common_reference_impl<tc::size_proxy<T0>, tc::size_proxy<T1>, T0Qual, T1Qual> : boost::mp11::mp_defer<size_proxy_common_type, T0, T1> {};
 
-		template <tc::actual_integer T0, tc::actual_integer T1>
-		struct common_type_decayed_impl<tc::size_proxy<T0>, T1> {
+		template<tc::actual_integer T0, tc::actual_integer T1, template<typename> typename T0Qual, template<typename> typename T1Qual>
+		struct common_reference_impl<tc::size_proxy<T0>, T1, T0Qual, T1Qual> {
 			using type = T1;
 		};
-
-		template <tc::actual_integer T0, tc::actual_integer T1>
-		struct common_type_decayed_impl<T0, tc::size_proxy<T1>> {
-			using type = T0;
-		};
 	}
-
-	////////////////////////////////
-	// tc::constexpr_size
-	namespace no_adl {
-		template<typename Rng>
-		struct constexpr_size_impl;
-
-		// Rng has a size function that returns an integral_constant.
-		template <typename Rng> requires requires { decltype(std::declval<Rng&>().size())::value; }
-		struct constexpr_size_impl<Rng> : decltype(std::declval<Rng&>().size()) {};
-
-		template<typename T, std::size_t N>
-		struct constexpr_size_impl<T[N]> : tc::least_uint_constant<N - (tc::char_type<T> ? 1 : 0)> {};
-
-		template<typename T, T... t>
-		struct constexpr_size_impl<std::integer_sequence<T, t...>> : tc::least_uint_constant<sizeof...(t)> {};
-	}
-
-	template <typename Rng> requires has_constexpr_size<Rng>
-	constexpr auto constexpr_size = []() noexcept {
-		using type = no_adl::constexpr_size_impl<std::remove_cvref_t<Rng>>;
-		static_assert(std::derived_from<type, tc::least_uint_constant<type::value>>);
-		return tc::least_uint_constant<type::value>{};
-	}();
 
 	////////////////////////////////
 	// tc::size
-	namespace size_raw_internal {
-		// tc::size() requires a range with either:
-		//  - a constexpr_size_impl specialization which provide size as a compile time constant
-		//  - a size member function, which is assumed to run in O(1)
-		//  - random_access iterators, which are assumed to be able to calculate size in O(1)
-		// TODO: inline when clang supports lambdas in unevaluated contexts
-		template<typename Rng> requires
-			has_constexpr_size<Rng> || has_mem_fn_size<Rng> || (random_access_range<Rng&> && tc::common_range<Rng>)
-		constexpr auto size_raw(Rng&& rng) noexcept {
-			if constexpr( has_constexpr_size<Rng> ) {
-				return [&]() return_decltype_noexcept(constexpr_size<Rng>());
-			} else if constexpr( has_mem_fn_size<Rng> ) {
-				return [&]() return_MAYTHROW(tc_move_if_owned(rng).size()); // .size() may throw for files
-			} else {
-				// Do not use boost::size. It always uses std::distance, which is O(n) for
-				// ranges with boost::iterators::random_access_traversal_tag but not std::random_access_iterator_tag,
-				// e.g., boost::transform_iterator
-				return [&]() return_MAYTHROW(tc::as_unsigned(tc::end(rng) - tc::begin(rng)));
-			}
+
+	TC_DEFINE_FN(tc::size_raw, fn_size_raw)
+
+	template<typename Rng>
+	concept has_nothrow_size = noexcept(tc::size(std::declval<Rng>()));
+
+	////////////////////////////////
+	// tc::size_linear
+	TC_HAS_MEM_FN_XXX_CONCEPT_DEF( size_linear, const&)
+
+	template<typename Rng>
+	[[nodiscard]] constexpr auto size_linear_raw(Rng const& rng) noexcept {
+		if constexpr( tc::has_size<Rng const> ) {
+			return tc::size_raw(rng);
+		} else if constexpr( tc::has_mem_fn_size_linear<Rng> ) {
+			return rng.size_linear();
+		} else if constexpr( tc::range_with_iterators<Rng const> ) {
+			return tc::as_unsigned(std::ranges::distance(tc::begin(rng), tc::end(rng)));
+		} else {
+			std::size_t sz=0;
+			tc::for_each(rng, [&sz](auto&&...) noexcept {++sz;});
+			return sz;
 		}
 	}
 
-	template<typename Rng>
-	[[nodiscard]] constexpr auto size_raw(Rng&& rng) return_decltype_MAYTHROW(
-		size_raw_internal::size_raw(tc_move_if_owned(rng))()
-	)
-
-	// Note: This overload is only necessary for the assertion - the size is otherwise computed the same by constexpr_size.
-	template<tc::char_type T, std::size_t N>
-	[[nodiscard]] constexpr auto size_raw(T const (&ach)[N]) noexcept {
-		_ASSERTE(tc::strlen(ach)==N-1); // VERIFYEQUAL is not constexpr
-		return N-1;
-	}
-
 	template<typename T>
-	[[nodiscard]] constexpr auto size(T&& t) return_decltype_MAYTHROW(
-		make_size_proxy(tc::size_raw(tc_move_if_owned(t)))
+	[[nodiscard]] TC_DEBUGINLINE constexpr auto size_linear(T&& t) return_decltype_MAYTHROW(
+		make_size_proxy(tc::size_linear_raw(tc_move_if_owned(t)))
 	)
 
-	TC_HAS_EXPR(size, (T), size_raw(std::declval<T>()))
-	DEFINE_FN2(tc::size_raw, fn_size_raw)
+	TC_DEFINE_FN(tc::size_linear_raw, fn_size_linear_raw);
 
+	////////////////////////////////
+	// tc::compute_range_adaptor_size
 	template <auto Fn, typename ... Rng>
-	[[nodiscard]] constexpr auto compute_range_adaptor_size(Rng&&... rng) MAYTHROW {
+	[[nodiscard]] TC_DEBUGINLINE constexpr auto compute_range_adaptor_size(Rng&&... rng) noexcept(noexcept(Fn(tc::size_raw(tc_move_if_owned(rng))...))) {
 		if constexpr ((tc::has_constexpr_size<Rng> && ...)) {
 			tc::actual_unsigned_integer auto constexpr value = Fn(tc::constexpr_size<Rng>()...);
 			return tc::least_uint_constant<value>{};

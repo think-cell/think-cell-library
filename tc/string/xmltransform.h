@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -25,7 +24,7 @@ namespace tc::xml {
 		);
 	}
 
-	[[nodiscard]] auto opening_element(auto&& strPrefix, auto&& strElement, auto&& strAttributes) noexcept {
+	[[nodiscard]] constexpr auto opening_element(auto&& strPrefix, auto&& strElement, auto&& strAttributes) noexcept {
 		auto const bEmptyPrefix = tc::empty(strPrefix);
 		return tc::concat(
 			tc_ascii("<"),
@@ -37,15 +36,15 @@ namespace tc::xml {
 		);
 	}
 
-	[[nodiscard]] auto opening_element(auto&& strPrefix, auto&& strElement) noexcept {
+	[[nodiscard]] constexpr auto opening_element(auto&& strPrefix, auto&& strElement) noexcept {
 		return opening_element(tc_move_if_owned(strPrefix), tc_move_if_owned(strElement), tc::empty_range());
 	}
 
-	[[nodiscard]] auto opening_element(auto&& strElement) noexcept {
+	[[nodiscard]] constexpr auto opening_element(auto&& strElement) noexcept {
 		return opening_element(tc::empty_range(), tc_move_if_owned(strElement), tc::empty_range());
 	}
 
-	[[nodiscard]] auto closing_element(auto&& strPrefix, auto&& strElement) noexcept {
+	[[nodiscard]] constexpr auto closing_element(auto&& strPrefix, auto&& strElement) noexcept {
 		auto const bEmptyPrefix = tc::empty(strPrefix);
 		return tc::concat(
 			tc_ascii("</"),
@@ -56,11 +55,11 @@ namespace tc::xml {
 		);
 	}
 
-	[[nodiscard]] auto closing_element(auto&& strElement) noexcept {
+	[[nodiscard]] constexpr auto closing_element(auto&& strElement) noexcept {
 		return closing_element(tc::empty_range(), tc_move_if_owned(strElement));
 	}
 
-	[[nodiscard]] auto empty_element(auto&& strPrefix, auto&& strElement, auto&& strAttributes) noexcept {
+	[[nodiscard]] constexpr auto empty_element(auto&& strPrefix, auto&& strElement, auto&& strAttributes) noexcept {
 		auto const bEmptyPrefix = tc::empty(strPrefix);
 		return tc::concat(
 			tc_ascii("<"),
@@ -74,60 +73,60 @@ namespace tc::xml {
 
 	namespace no_adl {
 		template<typename String, typename ErrorHandler, typename Output>
-		struct [[nodiscard]] transform : private parser<String, ErrorHandler>, tc::inside_unwinding {
+		struct [[nodiscard]] transform : protected parser<String, ErrorHandler>, private tc::inside_unwinding {
 		private:
-			using base_ = parser<String, ErrorHandler>;
+			using base_ = parser<String, ErrorHandler>;			
 		public:
 			using typename base_::char_type;
+			using typename base_::iterator;
 			
 			using SetNamespace=typename base_::SetNamespace;
 			using Namespace=typename base_::Namespace;
 
-			static_assert(!has_discard_until<decltype((*transform<String, ErrorHandler, Output>::m_strInput))>::value);
+			static_assert(!requires(String& strInput, tc::iterator_t<String> it) { strInput.discard_until(it); });
 
 			explicit transform(String&& strInput, ErrorHandler errorhandler, Output& output) MAYTHROW
 				: base_(tc_move_if_owned(strInput), tc_move(errorhandler)), m_output(output)
-				, m_itchOut(tc::begin(*(this->m_strInput)))
+				, m_itchOut(tc::begin(this->input()))
 			{}
 			
 			~transform() {
 				if(!inside_stack_unwinding()) {
-					if(OutputEmptyElementCloseTag()) { // MAYTHROW
-						// Skip the original empty element tag
-						_ASSERT(exmlentityEMPTYELEMENT==this->m_exmlentity || exmlentityEMPTYELEMENTCLOSING==this->m_exmlentity);
-						_ASSERT(exmlentityEMPTYELEMENTCLOSING==this->m_exmlentity || this->m_bConsumed);
+					OutputEmptyElementCloseTag([&]() MAYTHROW {
 						if(exmlentityEMPTYELEMENT==this->m_exmlentity || !this->m_bConsumed) { 
 							base_::expect_element_end(); // MAYTHROW
 						}
-						_ASSERTEQUAL(this->m_exmlentity, exmlentityEMPTYELEMENTCLOSING);
-						_ASSERT(this->m_bConsumed);
-						m_itchOut = this->m_itchInput;
-					}
+					});
 					tc::append(
 						m_output,
-						tc::slice(*this->m_strInput, m_itchOut, tc::end(*this->m_strInput))
+						tc::slice(this->input(), m_itchOut, this->end_position())
 					); // MAYTHROW
 				}
 			}
 			
 			template<typename ...Attributes>
-			void modify_element_attributes(Attributes&& ...attr) & MAYTHROW {
+			void replace_element_attributes(Attributes&& ...attr) & MAYTHROW {
 				_ASSERT(this->m_bConsumed);
 				_ASSERTANYOF(this->m_exmlentity, (exmlentityEMPTYELEMENT)(exmlentityOPENINGTAG));
 				OutputBeforeElement(); // MAYTHROW
 
 				tc::append(
 					m_output,
-					tc_ascii("<"), this->qualified_tag_name(),
+					tc_ascii("<"), this->qualified_element_name(),
 					tc_ascii(" "),
 					tc_move_if_owned(attr)...,
 					tc_conditional_range(
-						exmlentityEMPTYELEMENT==this->m_exmlentity,
-						tc_ascii("/>"),
+						exmlentityOPENINGTAG==this->m_exmlentity,
 						tc_ascii(">")
+						// Most of the time, m_output contains only complete tags, and m_itchOut points to the end of a tag. In the EMPTYELEMENT
+						// case here, however, we temporarily omit the end of the tag, in case we need to split the element.
 					)
 				); // MAYTHROW
-				m_itchOut = this->m_itchInput;
+
+				m_itchOut = exmlentityOPENINGTAG==this->m_exmlentity
+					? this->m_itchInput
+					// haven't written /> to output yet
+					: this->m_itchInput - 2; // MAYTHROW
 			}
 
 			[[nodiscard]] Output& insert_before() & noexcept {
@@ -147,18 +146,19 @@ namespace tc::xml {
 				if(exmlentityEMPTYELEMENT==this->m_exmlentity) {
 					SplitEmptyElement(); // MAYTHROW
 				} else {
-					tc::append(m_output, tc::slice(*this->m_strInput, m_itchOut, this->m_itchInput)); // MAYTHROW
+					tc::append(m_output, tc::slice(this->input(), m_itchOut, this->m_itchInput)); // MAYTHROW
 					m_itchOut = this->m_itchInput;
 				}
 				return m_output;
 			}
 
 		public:
-			friend auto appender_impl(transform& self) noexcept {
-				return tc::appender(
+			friend auto append_impl(transform& self, auto&& rng) noexcept {
+				tc::append(
 					self.m_bConsumed
-					? self.insert_after()
-					: self.insert_before()
+						? self.insert_after()
+						: self.insert_before(),
+					tc_move_if_owned(rng)
 				);
 			}
 
@@ -207,13 +207,19 @@ namespace tc::xml {
 				return match_or_insert_child(/*namespace*/ nullptr, tc_move_if_owned(strTag));
 			}
 
-			[[nodiscard]] auto drop_element_parse_children() & MAYTHROW {
+		protected:
+			void drop_opening_tag() & MAYTHROW {
 				_ASSERT(this->m_bConsumed);
 				_ASSERTANYOF(this->m_exmlentity, (exmlentityEMPTYELEMENT)(exmlentityOPENINGTAG));
 				OutputBeforeElement(); // MAYTHROW
 				m_itchOut = this->m_itchInput;
+			}
 
-				struct drop_closing_tag final : tc::noncopyable, tc::inside_unwinding {
+		public:
+			[[nodiscard]] auto drop_element_parse_children() & MAYTHROW {
+				drop_opening_tag();
+
+				struct drop_closing_tag final : tc::noncopyable, private tc::inside_unwinding {
 					explicit drop_closing_tag(transform& transform) noexcept : m_transform(transform) {}
 					drop_closing_tag(drop_closing_tag&&)=default;
 					~drop_closing_tag() MAYTHROW {
@@ -243,104 +249,130 @@ namespace tc::xml {
 			}
 			
 			// Methods inherited unchanged from tc::xml::parser
+			using base_::input;
+			using base_::position;
+
 			using base_::register_namespace;
-			using base_::namespace_for_prefix;
-			
-			tc::string<char_type> prefix_for_namespace(Namespace ons) const& noexcept {
-				if(ons) {
-					if(auto const opairstrns = tc::find_last_if<tc::return_element_or_null>(
-						this->m_stkpairstrns,
-						[&](auto const& pairstrns) noexcept {
-							return ons==pairstrns.second;
-						}
-					)) {
-						return opairstrns->first;
-					} else {
-						_ASSERTFALSE; // FIXME: Throw?
-						return tc::string<char_type>();
+
+			auto namespace_declarations() const& noexcept {
+				return tc::find_last_if<tc::return_drop_after>(
+					this->m_stkpairstrns,
+					[&](auto const& pairstrns) noexcept {
+						return c_nsStackSeparator<char_type> == pairstrns.second;
 					}
-				} else {
-					if(auto const opairstrns = tc::find_last_if<tc::return_element_or_null>(
-						this->m_stkpairstrns,
-						[&](auto const& pairstrns) noexcept {
-							return tc::empty(pairstrns.first)
-								&& pairstrns.second
-								&& this->c_nsStackSeparator!=pairstrns.second;
-						}
-					)) {
-						// Default namespace has been redefined
-						_ASSERTFALSE; // FIXME: Throw? 
-						return tc::string<char_type>();
-					} else {
-						return tc::string<char_type>();
-					}
-				}
+				);
 			}
+
+			using base_::prefix_for_namespace;
 
 			using base_::semantic_error;
 
 			using base_::attribute;
-			using base_::attributes;
+			using base_::raw_attributes;
 			using base_::expect_attribute;
+			using base_::parse_attribute;
+			using base_::expect_parse_attribute;
 
-			using base_::expanded_name;
-			using base_::qualified_tag_name;
+			using base_::idq_expanded_name;
+			using base_::qualified_element_name;
+			using base_::expanded_element_name;
 
+			using base_::child_optionally_expected;
 			using base_::child;
 			using base_::expect_child;
 
+			using base_::choice_optionally_expected;
+			using base_::expect_choice;
+
 			using base_::skip_child;
+			using base_::skip_children;
+
+			void drop_children(auto const ons, auto const& rngstrName) & MAYTHROW {
+				tc::for_each(rngstrName, [&](auto const& strName) noexcept {
+					if (child(ons, strName)) { // MAYTHROW
+						drop_element(); // MAYTHROW
+					}
+				});
+			}
+
+			using base_::expect_end;
 
 			// Output the injected close tag for an empty element when the empty element close tag is parsed
-			void skip_rest_of_element() & MAYTHROW { OutputEmptyElementCloseTag(); base_::skip_rest_of_element(); }
+			void skip_rest_of_element() & MAYTHROW {
+				if (!OutputEmptyElementCloseTag([&]() MAYTHROW { base_::skip_rest_of_element(); })) {
+					base_::skip_rest_of_element(); // MAYTHROW
+				}
+			}
 			// We deliberately do not offer bool element_end() because we want our code to be like the XML schema syntax.
 			// Match whatever comes before the end, and if it does not match, expect_element_end().
-			void expect_element_end() & MAYTHROW { OutputEmptyElementCloseTag(); base_::expect_element_end(); }
+			template< typename... Args >
+			void expect_element_end(Args&&... args) & MAYTHROW {
+				if (!OutputEmptyElementCloseTag([&]() MAYTHROW { base_::expect_element_end(tc_move_if_owned(args)...); })) {
+					base_::expect_element_end(tc_move_if_owned(args)...); // MAYTHROW
+				}
+			}
 
 		private:
 			Output& m_output;
-			static_assert(tc::appendable<tc::span<char_type const>, Output&>);
+			static_assert(tc::appendable<tc::span<char_type const>, Output>);
 			
-			decltype(tc::begin(*transform<String, ErrorHandler, Output>::m_strInput)) m_itchOut;
+			iterator m_itchOut;
 			tc::string<char_type> m_strCloseTag;
 
-			auto OutputBeforeElement() & MAYTHROW {
-				auto itch = tc::begin(this->m_strMain); // MAYTHROW
-				switch_no_default(this->m_exmlentity) {
-					case exmlentityCLOSINGTAG: // </
-						--itch; // MAYTHROW
-						[[fallthrough]];
-					case exmlentityOPENINGTAG: // <
-					case exmlentityEMPTYELEMENT:
-					case exmlentityEMPTYELEMENTCLOSING:
-						--itch; // MAYTHROW
+			auto OutputBeforeElement(bool const bAllowElementPartiallyOutput = false) & MAYTHROW {
+				if (auto const itchStartOfCurrentElem = [this]() MAYTHROW {
+						switch_no_default(this->m_exmlentity) {
+							case exmlentityCLOSINGTAG: // </
+								return tc::begin(this->m_strMain) - 2; // MAYTHROW
+							case exmlentityOPENINGTAG: // <
+							case exmlentityEMPTYELEMENT:
+							case exmlentityEMPTYELEMENTCLOSING:
+								return tc::begin(this->m_strMain) - 1; // MAYTHROW
+						}
+					}();
+					m_itchOut <= itchStartOfCurrentElem
+				) {
+					tc::append(m_output, tc::slice(this->input(), m_itchOut, itchStartOfCurrentElem)); // MAYTHROW
+					return itchStartOfCurrentElem;
+				} else {
+					// This case is only possible when a partial empty element tag has been output as part of
+					// replace_element_attributes, and we are now trying to split the empty element.
+					_ASSERT(bAllowElementPartiallyOutput);
+					_ASSERTANYOF(this->m_exmlentity, (exmlentityEMPTYELEMENT)(exmlentityEMPTYELEMENTCLOSING));
+					return m_itchOut;
 				}
-				tc::append(m_output, tc::slice(*this->m_strInput, m_itchOut, itch)); // MAYTHROW
-				return itch;
 			}
 
 			void SplitEmptyElement() & MAYTHROW {
 				_ASSERTANYOF(this->m_exmlentity, (exmlentityEMPTYELEMENT)(exmlentityEMPTYELEMENTCLOSING));
 				if(tc::empty(m_strCloseTag)) {
-					m_itchOut = OutputBeforeElement(); // MAYTHROW
-					auto const str = tc::slice(*this->m_strInput, m_itchOut, this->m_itchInput);
+					m_itchOut = OutputBeforeElement(/*bAllowElementPartiallyOutput*/true); // MAYTHROW
+					auto const str = tc::slice(this->input(), m_itchOut, this->m_itchInput);
 					tc::append(
 						m_output,
 						tc::ends_with<tc::return_take>(str, tc_ascii("/>")),
 						tc_ascii(">")
 					); // MAYTHROW
 					
-					tc::cont_assign(m_strCloseTag, this->qualified_tag_name());
+					tc::assign(m_strCloseTag, this->qualified_element_name());
 				} else {
-					_ASSERT(tc::equal(m_strCloseTag, this->qualified_tag_name()));
+					_ASSERT(tc::equal(m_strCloseTag, this->qualified_element_name()));
 				}
 			}
 
-			bool OutputEmptyElementCloseTag() & MAYTHROW {
+			bool OutputEmptyElementCloseTag(tc::move_only_function<void()> fnParseOriginalElemEnd) & MAYTHROW {
 				if(!tc::empty(m_strCloseTag)) {
 					_ASSERTANYOF(this->m_exmlentity, (exmlentityEMPTYELEMENT)(exmlentityEMPTYELEMENTCLOSING));
 					tc::append(m_output, tc_ascii("</"), m_strCloseTag, tc_ascii(">")); // MAYTHROW
-					tc::cont_assign(m_strCloseTag);
+					tc::assign(m_strCloseTag);
+					
+					// Skip the original end "/>" of the empty element tag
+					_ASSERT(exmlentityEMPTYELEMENTCLOSING==this->m_exmlentity || this->m_bConsumed);
+					fnParseOriginalElemEnd();
+					_ASSERTEQUAL(this->m_exmlentity, exmlentityEMPTYELEMENTCLOSING);
+					_ASSERT(this->m_bConsumed);
+					m_itchOut = this->m_itchInput;
+
 					return true;
 				} else {
 					return false;
@@ -350,7 +382,7 @@ namespace tc::xml {
 	}
 	using no_adl::transform;
 	
-	template<typename String, typename ErrorHandler, typename Output, typename... Args> requires tc::appendable<tc::span<tc::range_value_t<String>>, Output&>
+	template<typename String, typename ErrorHandler, typename Output, typename... Args> requires tc::appendable<tc::span<tc::range_value_t<String&>>, Output>
 	[[nodiscard]] auto make_transform(String&& str, ErrorHandler&& errorhandler, Output& output, Args&&... args) MAYTHROW {
 		return no_adl::transform<String, tc::decay_t<ErrorHandler>, Output>(tc_move_if_owned(str), tc_move_if_owned(errorhandler), output, tc_move_if_owned(args)...); // MAYTHROW
 	}

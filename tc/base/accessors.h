@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -38,84 +37,115 @@ namespace tc {
 	}
 }
 
-#define DEFINE_MEMBER_WITHOUT_INIT(type, name) \
+#define TC_DEFINE_MEMBER_WITHOUT_INIT(type, name) \
 		type name;
-#define DEFINE_MEMBER_WITH_INIT(type, name, ...) \
+#define TC_DEFINE_MEMBER_WITH_INIT(type, name, ...) \
 		type name{__VA_ARGS__};
 
-#define DEFINE_MEMBER_BASE(type, ...) \
-	TC_EXPAND(TC_EXPAND(BOOST_PP_IF(BOOST_PP_GREATER(BOOST_PP_VARIADIC_SIZE(__VA_ARGS__), 1), DEFINE_MEMBER_WITH_INIT, DEFINE_MEMBER_WITHOUT_INIT))(TC_FWD(type), __VA_ARGS__))
+#define TC_DEFINE_MEMBER_BASE(type, ...) \
+	TC_EXPAND(TC_EXPAND(BOOST_PP_IF(BOOST_PP_GREATER(BOOST_PP_VARIADIC_SIZE(__VA_ARGS__), 1), TC_DEFINE_MEMBER_WITH_INIT, TC_DEFINE_MEMBER_WITHOUT_INIT))(TC_FWD(type), __VA_ARGS__))
 
-#define DEFINE_ACCESSORS_BASE(type, funcname, invariant, name) \
+#define TC_DEFINE_ACCESSORS_BASE(type, funcname, invariant, name) \
 	[[nodiscard]] constexpr typename tc::no_adl::accessor_return_type<type>::const_ref_type funcname() const& noexcept { invariant(name); return name; } \
 	\
-	template<ENABLE_SFINAE> requires /*dummy constraint making this function preferred in overload resolution over the deleted function below*/true \
-	[[nodiscard]] constexpr typename tc::no_adl::accessor_return_type<SFINAE_TYPE(type)>::ref_ref_type funcname() && noexcept { invariant(name); return tc_move(name); } \
+	template<TC_ENABLE_SFINAE> requires /*dummy constraint making this function preferred in overload resolution over the deleted function below*/true \
+	[[nodiscard]] constexpr typename tc::no_adl::accessor_return_type<TC_SFINAE_TYPE(type)>::ref_ref_type funcname() && noexcept { invariant(name); return tc_move(name); } \
 	\
-	template<ENABLE_SFINAE> /* needed to stay behind non-deleted function in overload resolution */ \
+	template<TC_ENABLE_SFINAE> /* needed to stay behind non-deleted function in overload resolution */ \
 	[[nodiscard]] constexpr type&& funcname() && noexcept = delete; /* Visual Studio gives improper error message if it returns a dummy type */ \
 	\
-	template<ENABLE_SFINAE> requires true \
-	[[nodiscard]] constexpr typename tc::no_adl::accessor_return_type<SFINAE_TYPE(type)>::const_ref_ref_type funcname() const&& noexcept { invariant(name); return tc_move_always_even_const(name); } \
+	template<TC_ENABLE_SFINAE> requires true \
+	[[nodiscard]] constexpr typename tc::no_adl::accessor_return_type<TC_SFINAE_TYPE(type)>::const_ref_ref_type funcname() const&& noexcept { invariant(name); return tc_move_always_even_const(name); } \
 	\
-	template<ENABLE_SFINAE> \
+	template<TC_ENABLE_SFINAE> \
 	[[nodiscard]] constexpr type const&& funcname() const&& noexcept = delete; /* Visual Studio gives improper error message if it returns a dummy type */
 
-#define DEFINE_MEMBER_INVARIANT(...) ([&](auto const& _) constexpr noexcept { \
+#define TC_DEFINE_MEMBER_INVARIANT(...) ([&](auto const& _) constexpr noexcept { \
 	_ASSERTINITIALIZED(_); \
 	__VA_ARGS__; \
 })
 
-#define INTERNAL_MEMBER_AND_NAMED_ACCESSOR_INVARIANT(accessspecifierMember, type, accessspecifierAccessor, funcname, invariant, ...) /* type, funcname, invariant, name(, value) */ \
+#define TC_INTERNAL_MEMBER_AND_NAMED_ACCESSOR_INVARIANT(accessspecifierMember, type, accessspecifierAccessor, funcname, invariant, ... /* name(, value) */) \
 	accessspecifierMember: \
-	DEFINE_MEMBER_BASE(TC_FWD(type), __VA_ARGS__) \
+	TC_DEFINE_MEMBER_BASE(TC_FWD(type), __VA_ARGS__) \
 	accessspecifierAccessor: \
-	DEFINE_ACCESSORS_BASE(TC_FWD(type), TC_FWD(funcname), DEFINE_MEMBER_INVARIANT(invariant), BOOST_PP_VARIADIC_ELEM(0, __VA_ARGS__)) \
+	TC_DEFINE_ACCESSORS_BASE(TC_FWD(type), TC_FWD(funcname), TC_DEFINE_MEMBER_INVARIANT(invariant), BOOST_PP_VARIADIC_ELEM(0, __VA_ARGS__)) \
 	accessspecifierMember:
 
 /********* private member, public accessor ******************************************************************/
 
-#define PRIVATE_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(type, funcname, invariant, ...) /* type, funcname, invariant, name(, value) */ \
-	INTERNAL_MEMBER_AND_NAMED_ACCESSOR_INVARIANT(private, TC_FWD(type), public, TC_FWD(funcname), TC_FWD(invariant), __VA_ARGS__)
+#define TC_PRIVATE_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(type, funcname, invariant, ... /* name(, value) */) \
+	TC_INTERNAL_MEMBER_AND_NAMED_ACCESSOR_INVARIANT(private, TC_FWD(type), public, TC_FWD(funcname), TC_FWD(invariant), __VA_ARGS__)
 
-#define PRIVATE_MEMBER_PUBLIC_NAMED_ACCESSOR(type, funcname, ...) /* type, funcname, name(, value) */ \
-	PRIVATE_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), TC_FWD(funcname), BOOST_PP_EMPTY(), __VA_ARGS__)
+#define TC_PRIVATE_MEMBER_PUBLIC_NAMED_ACCESSOR(type, funcname, ... /* name(, value) */) \
+	TC_PRIVATE_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), TC_FWD(funcname), BOOST_PP_EMPTY(), __VA_ARGS__)
 
-#define PRIVATE_MEMBER_PUBLIC_ACCESSOR_INVARIANT(type, invariant, ...) /* type, invariant, name(, value) */ \
-	PRIVATE_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_CAT(BOOST_PP_VARIADIC_ELEM(0, __VA_ARGS__), _), TC_FWD(invariant), __VA_ARGS__)
+#define TC_PRIVATE_MEMBER_PUBLIC_ACCESSOR_INVARIANT(type, invariant, ... /* name(, value) */) \
+	TC_PRIVATE_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_CAT(BOOST_PP_VARIADIC_ELEM(0, __VA_ARGS__), _), TC_FWD(invariant), __VA_ARGS__)
 
-#define PRIVATE_MEMBER_PUBLIC_ACCESSOR(type, ...) /* type, name(, value) */ \
-	PRIVATE_MEMBER_PUBLIC_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_EMPTY(), __VA_ARGS__)
+#define TC_PRIVATE_MEMBER_PUBLIC_ACCESSOR(type, ... /* name(, value) */) \
+	TC_PRIVATE_MEMBER_PUBLIC_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_EMPTY(), __VA_ARGS__)
+
+/********* private member, protected accessor ******************************************************************/
+
+#define TC_PRIVATE_MEMBER_PROTECTED_NAMED_ACCESSOR_INVARIANT(type, funcname, invariant, ... /* name(, value) */) \
+	TC_INTERNAL_MEMBER_AND_NAMED_ACCESSOR_INVARIANT(private, TC_FWD(type), protected, TC_FWD(funcname), TC_FWD(invariant), __VA_ARGS__)
+
+#define TC_PRIVATE_MEMBER_PROTECTED_NAMED_ACCESSOR(type, funcname, ... /* name(, value) */) \
+	TC_PRIVATE_MEMBER_PROTECTED_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), TC_FWD(funcname), BOOST_PP_EMPTY(), __VA_ARGS__)
+
+#define TC_PRIVATE_MEMBER_PROTECTED_ACCESSOR_INVARIANT(type, invariant, ... /* name(, value) */) \
+	TC_PRIVATE_MEMBER_PROTECTED_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_CAT(BOOST_PP_VARIADIC_ELEM(0, __VA_ARGS__), _), TC_FWD(invariant), __VA_ARGS__)
+
+#define TC_PRIVATE_MEMBER_PROTECTED_ACCESSOR(type, ... /* name(, value) */) \
+	TC_PRIVATE_MEMBER_PROTECTED_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_EMPTY(), __VA_ARGS__)
+
+/********* protected member, protected accessor ******************************************************************/
+
+#define TC_PROTECTED_MEMBER_PROTECTED_NAMED_ACCESSOR_INVARIANT(type, funcname, invariant, ... /* name(, value) */) \
+	TC_INTERNAL_MEMBER_AND_NAMED_ACCESSOR_INVARIANT(protected, TC_FWD(type), protected, TC_FWD(funcname), TC_FWD(invariant), __VA_ARGS__)
+
+#define TC_PROTECTED_MEMBER_PROTECTED_NAMED_ACCESSOR(type, funcname, ... /* name(, value) */) \
+	TC_PROTECTED_MEMBER_PROTECTED_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), TC_FWD(funcname), BOOST_PP_EMPTY(), __VA_ARGS__)
+
+#define TC_PROTECTED_MEMBER_PROTECTED_ACCESSOR_INVARIANT(type, invariant, ... /* name(, value) */) \
+	TC_PROTECTED_MEMBER_PROTECTED_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_CAT(BOOST_PP_VARIADIC_ELEM(0, __VA_ARGS__), _), TC_FWD(invariant), __VA_ARGS__)
+
+#define TC_PROTECTED_MEMBER_PROTECTED_ACCESSOR(type, ... /* name(, value) */) \
+	TC_PROTECTED_MEMBER_PROTECTED_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_EMPTY(), __VA_ARGS__)
 
 /********* protected member, public accessor ******************************************************************/
 
-#define PROTECTED_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(type, funcname, invariant, ...) /* type, funcname, invariant, name(, value) */ \
-	INTERNAL_MEMBER_AND_NAMED_ACCESSOR_INVARIANT(protected, TC_FWD(type), public, TC_FWD(funcname), TC_FWD(invariant), __VA_ARGS__)
+#define TC_PROTECTED_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(type, funcname, invariant, ... /* name(, value) */) \
+	TC_INTERNAL_MEMBER_AND_NAMED_ACCESSOR_INVARIANT(protected, TC_FWD(type), public, TC_FWD(funcname), TC_FWD(invariant), __VA_ARGS__)
 
-#define PROTECTED_MEMBER_PUBLIC_NAMED_ACCESSOR(type, funcname, ...) /* type, funcname, name(, value) */ \
-	PROTECTED_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), TC_FWD(funcname), BOOST_PP_EMPTY(), __VA_ARGS__)
+#define TC_PROTECTED_MEMBER_PUBLIC_NAMED_ACCESSOR(type, funcname, ... /* name(, value) */) \
+	TC_PROTECTED_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), TC_FWD(funcname), BOOST_PP_EMPTY(), __VA_ARGS__)
 
-#define PROTECTED_MEMBER_PUBLIC_ACCESSOR_INVARIANT(type, invariant, ...) /* type, invariant, name(, value) */ \
-	PROTECTED_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_CAT(BOOST_PP_VARIADIC_ELEM(0, __VA_ARGS__), _), TC_FWD(invariant), __VA_ARGS__)
+#define TC_PROTECTED_MEMBER_PUBLIC_ACCESSOR_INVARIANT(type, invariant, ... /* name(, value) */) \
+	TC_PROTECTED_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_CAT(BOOST_PP_VARIADIC_ELEM(0, __VA_ARGS__), _), TC_FWD(invariant), __VA_ARGS__)
 
-#define PROTECTED_MEMBER_PUBLIC_ACCESSOR(type, ...) /* type, name(, value) */ \
-	PROTECTED_MEMBER_PUBLIC_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_EMPTY(), __VA_ARGS__)
+#define TC_PROTECTED_MEMBER_PUBLIC_ACCESSOR(type, ... /* name(, value) */) \
+	TC_PROTECTED_MEMBER_PUBLIC_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_EMPTY(), __VA_ARGS__)
 
 /********* public member, public accessor ******************************************************************/
 
-#define PUBLIC_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(type, funcname, invariant, ...) /* type, funcname, invariant, name(, value) */ \
-	INTERNAL_MEMBER_AND_NAMED_ACCESSOR_INVARIANT(public, TC_FWD(type), public, TC_FWD(funcname), TC_FWD(invariant), __VA_ARGS__)
+#define TC_PUBLIC_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(type, funcname, invariant, ... /* name(, value) */) \
+	TC_INTERNAL_MEMBER_AND_NAMED_ACCESSOR_INVARIANT(public, TC_FWD(type), public, TC_FWD(funcname), TC_FWD(invariant), __VA_ARGS__)
 
-#define PUBLIC_MEMBER_PUBLIC_NAMED_ACCESSOR(type, funcname, ...) /* type, funcname, name(, value) */ \
-	PUBLIC_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), TC_FWD(funcname), BOOST_PP_EMPTY(), __VA_ARGS__)
+#define TC_PUBLIC_MEMBER_PUBLIC_NAMED_ACCESSOR(type, funcname, ... /* name(, value) */) \
+	TC_PUBLIC_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), TC_FWD(funcname), BOOST_PP_EMPTY(), __VA_ARGS__)
 
-#define PUBLIC_MEMBER_PUBLIC_ACCESSOR_INVARIANT(type, invariant, ...) /* type, invariant, name(, value) */ \
-	PUBLIC_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_CAT(BOOST_PP_VARIADIC_ELEM(0, __VA_ARGS__), _), TC_FWD(invariant), __VA_ARGS__)
+#define TC_PUBLIC_MEMBER_PUBLIC_ACCESSOR_INVARIANT(type, invariant, ... /* name(, value) */) \
+	TC_PUBLIC_MEMBER_PUBLIC_NAMED_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_CAT(BOOST_PP_VARIADIC_ELEM(0, __VA_ARGS__), _), TC_FWD(invariant), __VA_ARGS__)
 
-#define PUBLIC_MEMBER_PUBLIC_ACCESSOR(type, ...) /* type, name(, value) */ \
-	PUBLIC_MEMBER_PUBLIC_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_EMPTY(), __VA_ARGS__)
+#define TC_PUBLIC_MEMBER_PUBLIC_ACCESSOR(type, ... /* name(, value) */) \
+	TC_PUBLIC_MEMBER_PUBLIC_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_EMPTY(), __VA_ARGS__)
 
 /********* private member, private accessor ******************************************************************/
 
-#define PRIVATE_MEMBER_PRIVATE_ACCESSOR_INVARIANT(type, invariant, ...) /* type, invariant, name(, value) */ \
-	INTERNAL_MEMBER_AND_NAMED_ACCESSOR_INVARIANT(private, TC_FWD(type), private, BOOST_PP_CAT(BOOST_PP_VARIADIC_ELEM(0, __VA_ARGS__), _), TC_FWD(invariant), __VA_ARGS__)
+#define TC_PRIVATE_MEMBER_PRIVATE_ACCESSOR_INVARIANT(type, invariant, ... /* name(, value) */) \
+	TC_INTERNAL_MEMBER_AND_NAMED_ACCESSOR_INVARIANT(private, TC_FWD(type), private, BOOST_PP_CAT(BOOST_PP_VARIADIC_ELEM(0, __VA_ARGS__), _), TC_FWD(invariant), __VA_ARGS__)
+
+#define TC_PRIVATE_MEMBER_PRIVATE_ACCESSOR(type, ... /* name(, value) */) \
+	TC_PRIVATE_MEMBER_PRIVATE_ACCESSOR_INVARIANT(TC_FWD(type), BOOST_PP_EMPTY(), __VA_ARGS__)

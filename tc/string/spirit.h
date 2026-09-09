@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -16,7 +15,7 @@
 #include "../algorithm/append.h"
 #include "../algorithm/quantifier.h"
 #include "../algorithm/equal.h"
-#include "../static_vector.h"
+#include "../inplace_vector.h"
 
 #include "ascii.h"
 #include "char.h"
@@ -26,26 +25,17 @@
 #include <boost/fusion/support/tag_of_fwd.hpp>
 #include <boost/fusion/iterator/iterator_facade.hpp>
 
-#ifndef __clang__
-MODIFY_WARNINGS_BEGIN(
-	((disable)(4127)) // conditional expression is constant
-	((disable)(4459)) // declaration hides global declaration
+tc_disable_warnings_begin(
+	((MSVC)(4127)) // conditional expression is constant
+	((MSVC)(4459)) // declaration hides global declaration
+	((CLANG)(-Wsign-conversion))
+	((CLANG)(-Wconversion))
+	((CLANG)(-Wsign-compare))
+	((CLANG)(-Wunknown-warning-option))
+	((CLANG)(-Wdeprecated-copy))
 )
-#else
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wsign-conversion"
-#pragma clang diagnostic ignored "-Wconversion"
-#pragma clang diagnostic ignored "-Wsign-compare"
-#pragma clang diagnostic ignored "-Wunknown-warning-option"
-#pragma clang diagnostic ignored "-Wdeprecated-copy"
-#endif
 #include "spirit/x3.hpp"
-#ifndef __clang__
-MODIFY_WARNINGS_END
-#else
-#pragma clang diagnostic pop
-#endif
-
+tc_disable_warnings_end
 
 // Adapt tc::tuple for boost::fusion
 
@@ -67,9 +57,9 @@ namespace boost::fusion {
 
 		template <typename Iterator>
 		struct deref {
-			using type = decltype(tc::get<Index>(std::declval<Iterator const&>().m_tuple));
+			using type = decltype(tc::at<Index>(std::declval<Iterator const&>().m_tuple));
 			static constexpr type call(Iterator const& iter) noexcept {
-				return tc::get<Index>(iter.m_tuple);
+				return tc::at<Index>(iter.m_tuple);
 			}
 		};
 
@@ -122,7 +112,7 @@ namespace boost::fusion {
 			template <typename Sequence, typename N>
 			struct apply {
 				static constexpr decltype(auto) call(Sequence& seq) noexcept {
-					return tc::get<N::value>(seq);
+					return tc::at<N::value>(seq);
 				}
 			};
 		};
@@ -170,8 +160,8 @@ namespace tc {
 			return x3::parse( tc::begin(rng), tc::end(rng), x3::with<x3::expectation_failure_tag>(false)[expr], attr... ); // MAYTHROW
 		}
 	}
-	template< typename Iterator, typename Expr, typename... Attr>
-	bool parse_iterator( Iterator& itBegin, Iterator const& itEnd, Expr const& expr, Attr&... attr ) MAYTHROW {
+	template< typename Iterator, typename Sentinel, typename Expr, typename... Attr>
+	bool parse_iterator( Iterator& itBegin, Sentinel const& itEnd, Expr const& expr, Attr&... attr ) MAYTHROW {
 		if constexpr( 2 <= sizeof...(Attr) ) {
 			return tc::parse_iterator(itBegin, itEnd, expr, tc::as_lvalue(tc::tie(attr...))); // MAYTHROW
 		} else {
@@ -201,13 +191,30 @@ namespace tc {
 	}
 
 	namespace no_adl {
+		template<typename Attribute>
+		struct x3attribute_output_param {
+			static_assert(std::is_default_constructible<Attribute>::value);
+
+			template<typename Rng>
+			TC_DEBUGINLINE static constexpr auto make(Rng const&) return_ctor_MAYTHROW(Attribute, ())
+		};
+		template<typename Rng>
+		struct x3attribute_output_param<tc::no_adl::slice_range<Rng>> {
+			TC_DEBUGINLINE static constexpr auto make(Rng const& rng) return_ctor_MAYTHROW(tc::no_adl::slice_range<Rng>, (rng))
+		};
+		template<typename ... T>
+		struct x3attribute_output_param<tc::tuple<T...>> {
+			template<typename Rng>
+			TC_DEBUGINLINE static constexpr auto make(Rng const& rng) return_ctor_MAYTHROW(tc::tuple<T...>, {x3attribute_output_param<T>::make(rng)...})
+		};
+		
 		template <typename Expr>
 		struct x3parser : Expr {
 			constexpr x3parser(Expr expr) : Expr(tc_move(expr)) {}
 
 			template <typename Rng>
 			[[nodiscard]] constexpr auto operator()(Rng const& rng) const MAYTHROW {
-				std::optional<typename Expr::attribute_type> oresult(std::in_place);
+				std::optional<typename Expr::attribute_type> oresult(std::in_place, x3attribute_output_param<typename Expr::attribute_type>::make(rng));
 				if (!tc::parse(rng, *this > x3::eoi, *oresult)) {
 					oresult=std::nullopt;
 				}
@@ -257,13 +264,13 @@ namespace tc {
 		};
 	}
 	template<typename T>
-	constexpr auto one = no_adl::one_impl<T>();
+	auto constexpr one = no_adl::one_impl<T>();
 
 	namespace no_adl {
 		template<typename Rng>
 		struct char_set final: x3::char_parser<char_set<Rng>> {
 			static bool const has_attribute = true;
-			using attribute_type = tc::range_value_t<Rng>;
+			using attribute_type = tc::range_value_t<Rng&>;
 
 			constexpr char_set(Rng&& rng) noexcept
 				: m_rng(tc::aggregate_tag, tc_move_if_owned(rng)) {}
@@ -291,10 +298,10 @@ namespace tc {
 
 			explicit constexpr lit_impl(String&& str) noexcept: m_str(tc::aggregate_tag, tc_move_if_owned(str)) {}
 
-			template<typename Iterator, typename Context, typename Attribute>
-			bool parse(Iterator& first, Iterator const& last, Context const& context, x3::unused_type, Attribute& attr) const& {
+			template<typename Iterator, typename Sentinel, typename Context, typename Attribute>
+			bool parse(Iterator& first, Sentinel const& last, Context const& context, x3::unused_type, Attribute& attr) const& {
 				x3::skip_over(first, last, context);
-				if(auto const first_=tc::starts_with<tc::return_border_or_null>(tc::make_iterator_range(first, last), *m_str)) {
+				if(auto const first_=tc::starts_with<tc::return_border_or_null>(tc::slice(first, last), *m_str)) {
 					first=first_;
 					return true;
 				}
@@ -308,6 +315,52 @@ namespace tc {
 	constexpr auto lit(String&& str) noexcept {
 		return no_adl::lit_impl<String>(tc_move_if_owned(str));
 	}
+
+	namespace no_adl {
+		template<auto c_tFirst, auto c_tLast, auto... c_str>
+		struct symbol_parser final: x3::parser<symbol_parser<c_tFirst, c_tLast, c_str...>> {
+			static bool const has_attribute = true;
+			using T=decltype(c_tFirst);
+			STATICASSERTEQUAL(c_tLast-c_tFirst+1, sizeof...(c_str));
+			static_assert(std::convertible_to<decltype(std::declval<T>()+std::declval<int>()), T>); // satisfied by bool, int, tc::contiguous_enum_type
+			using attribute_type = decltype(c_tFirst);
+
+			static auto constexpr c_astr=tc::make_array<tc::span<tc::char_ascii const>>(tc::aggregate_tag, c_str...);
+
+			template<typename Iterator, typename Context, typename Attribute>
+			bool parse(Iterator& first, Iterator const& last, Context const& context, x3::unused_type, Attribute& attr) const& noexcept {
+				x3::skip_over(first, last, context);
+				if( auto const on=tc::find_unique_if<tc::return_element_index_or_none>(c_astr, [&](auto const& str) noexcept {
+					if(auto const first_=tc::starts_with<tc::return_border_or_null>(tc::slice(first, last), str)) {
+						first=first_;
+						return true;
+					} else {
+						return false;
+					}
+				})) {
+					attr=c_tFirst+*on;
+					return true;
+				} else {
+					return false;
+				}
+			}
+
+			constexpr auto operator()(auto const& str) const& noexcept -> std::optional<T> {
+				if( auto const on=tc::find_unique_if<tc::return_element_index_or_none>(c_astr, [&](auto const& strLhs) noexcept { return tc::equal(strLhs, str); })) {
+					return c_tFirst+*on;
+				} else {
+					return std::nullopt;
+				}
+			}
+
+			constexpr decltype(auto) operator[](T const t) const& noexcept {
+				static_assert(std::same_as<decltype(c_tFirst), decltype(c_tLast)>);
+				_ASSERTE(tc::interval(c_tFirst,c_tLast).contains_inclusive(t));
+				return c_astr[t-c_tFirst];
+			}
+		};
+	}
+	using no_adl::symbol_parser;
 
 	namespace no_adl {
 		// tc::attr_is<T>[parser] directive creates an x3::rule_definition (an x3::parser with a customized attribute type).
@@ -330,7 +383,7 @@ namespace tc {
 		};
 	}
 	template<typename T>
-	inline constexpr no_adl::attr_is_type<T> attr_is = {};
+	constexpr no_adl::attr_is_type<T> attr_is = {};
 
 	namespace no_adl {
 		struct asciiblank final: x3::char_parser<asciiblank> {
@@ -339,7 +392,7 @@ namespace tc {
 
 			template <typename CharType>
 			static bool test(CharType const& ch, tc::unused /*context*/) noexcept {
-				return tc::isasciiblank(ch);
+				return tc::is_ascii_blank(ch);
 			}
 		};
 
@@ -349,7 +402,7 @@ namespace tc {
 
 			template <typename CharType>
 			static bool test(CharType const& ch, tc::unused /*context*/) noexcept {
-				return tc::isasciispace(ch);
+				return tc::is_ascii_space(ch);
 			}
 		};
 	}
@@ -361,17 +414,17 @@ namespace tc {
 		static constexpr bool allow_leading_dot = false;
 		static constexpr bool allow_trailing_dot = false;
 		// do not parse exponents
-		template<typename Iterator> static bool parse_exp(Iterator& first, Iterator const& last) noexcept { return false; }
+		template<typename Iterator, typename Sentinel> static bool parse_exp(Iterator& first, Sentinel const& last) noexcept { return false; }
 		// do not parse NANs
-		template<typename Iterator, typename Attribute> static bool parse_nan(Iterator& first, Iterator const& last, Attribute& attr) noexcept { return false; }
+		template<typename Iterator, typename Sentinel, typename Attribute> static bool parse_nan(Iterator& first, Sentinel const& last, Attribute& attr) noexcept { return false; }
 		// do not parse INFs
-		template<typename Iterator, typename Attribute> static bool parse_inf(Iterator& first, Iterator const& last, Attribute& attr) noexcept { return false; }
+		template<typename Iterator, typename Sentinel, typename Attribute> static bool parse_inf(Iterator& first, Sentinel const& last, Attribute& attr) noexcept { return false; }
 	};
 
 	inline constexpr auto asciixdigit = tc::one<tc::char_asciidigit> | tc::one<tc::restricted_enum<char, 'A', 'F'>> | tc::one<tc::restricted_enum<char, 'a', 'f'>>;
 
 	namespace no_adl {
-		template<tc::char_type T>
+		template<tc::char_like T>
 		struct char_encoding final {
 			using char_type = T;
 
@@ -384,7 +437,7 @@ namespace tc {
 			}
 		};
 
-		template<tc::char_type T, T tFirst, T tLast>
+		template<tc::actual_char T, T tFirst, T tLast>
 		struct char_encoding<tc::restricted_enum<T, tFirst, tLast>> final {
 			using char_type = tc::restricted_enum<T, tFirst, tLast>;
 
@@ -426,9 +479,51 @@ namespace tc {
 		return no_adl::move_attr_to_ext_val_impl<T>(t);
 	}
 
-	constexpr auto move_attr_to_val() noexcept {
+	TC_CLANG_WORKAROUND_CONSTEVAL auto move_attr_to_val() noexcept {
 		return no_adl::move_attr_to_val_impl();
 	}
+
+	namespace no_adl {
+		struct char_asciinocase final {
+		private:
+			tc::char_ascii m_ch;
+		public:
+			constexpr explicit char_asciinocase(char ch) noexcept
+				: m_ch(ch)
+			{
+				_ASSERTE(!tc::is_ascii_lower(m_ch));
+			}
+
+			template<tc::char_like Char>
+			constexpr bool parse_match(Char const rhs) const& noexcept {
+				return m_ch==tc::to_ascii_upper(rhs);
+			}
+		};
+
+		struct asciinocase final
+			: tc::transform_adaptor<tc::fn_make<no_adl::char_asciinocase>, tc::span<char const>>
+			, x3::parser<asciinocase>
+		{
+			static bool const has_attribute = false;
+			using attribute_type = x3::unused_type;
+
+			template<std::size_t N>
+			constexpr explicit asciinocase(char const (&str)[N]) noexcept
+				: transform_adaptor(tc::as_span(str), tc::fn_make<no_adl::char_asciinocase>())
+			{}
+
+			template <typename Iterator, typename Sentinel, typename Context, typename Attribute>
+			constexpr bool parse(Iterator& first, Sentinel const& last, Context const& context, x3::unused_type, Attribute& attr) const& MAYTHROW {
+				x3::skip_over(first, last, context);
+				if(auto const first_=tc::starts_with<tc::return_border_or_null>(tc::slice(first, last), tc::base_cast<transform_adaptor>(*this))) {
+					first=first_;
+					return true;
+				}
+				return false;
+			}
+		};
+	}
+	using no_adl::asciinocase;
 }
 
 ///////////////////////////////
@@ -443,10 +538,10 @@ namespace boost::spirit::x3 {
 		static bool const handles_container = Subject::handles_container;
 		using subject_type = Subject;
 
-		constexpr with_val_directive(Subject const& subject): base_type(subject) {}
+		constexpr with_val_directive(Subject const& subject) noexcept : base_type(subject) {}
 
-		template <typename Iterator, typename Context, typename RContext, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last, Context const& context, RContext& rcontext, Attribute& attr) const
+		template <typename Iterator, typename Sentinel, typename Context, typename RContext, typename Attribute>
+		bool parse(Iterator& first, Sentinel const& last, Context const& context, RContext& rcontext, Attribute& attr) const MAYTHROW
 		{
 			return this->subject.parse(
 				first, last
@@ -461,7 +556,7 @@ namespace boost::spirit::x3 {
 	{	
 		template <x3::spirit_parser Subject>
 		constexpr with_val_directive<Subject, ID>
-		operator[](Subject const& subject) const
+		operator[](Subject const& subject) const noexcept
 		{
 			return { subject };
 		}
@@ -481,8 +576,8 @@ namespace boost::spirit::x3
 	{
 		using base_type = typename lazy_parser::parser;
 
-		template <typename Iterator, typename Context, typename RContext, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last, Context const& context, RContext& rcontext, Attribute& attr) const
+		template <typename Iterator, typename Sentinel, typename Context, typename RContext, typename Attribute>
+		bool parse(Iterator& first, Sentinel const& last, Context const& context, RContext& rcontext, Attribute& attr) const MAYTHROW
 		{
 			return x3::get<context_tag>(context).parse(first, last, context, rcontext, attr);
 		}
@@ -514,34 +609,34 @@ namespace boost::spirit::x3::traits
 }
 
 ///////////////////////////////
-// static_vector support
+// inplace_vector support
 
 namespace boost::spirit::x3::traits
 {
-	template <typename T, tc::static_vector_size_t N>
-	struct push_back_container<tc::static_vector<T, N>, void>
+	template <typename T, std::size_t N>
+	struct push_back_container<tc::inplace_vector<T, N>, void>
 	{
 		template <typename Value>
-		static bool call(tc::static_vector<T, N>& c, Value&& val)
+		static bool call(tc::inplace_vector<T, N>& c, Value&& val) MAYTHROW
 		{
 			tc::cont_emplace_back(c, tc_move_if_owned(val));
 			return true;
 		}
 	};
-	template <typename T, tc::static_vector_size_t N>
-	struct append_container<tc::static_vector<T, N>, void>
+	template <typename T, std::size_t N>
+	struct append_container<tc::inplace_vector<T, N>, void>
 	{
 		template <typename Iterator>
-		static bool call(tc::static_vector<T, N>& c, Iterator first, Iterator last)
+		static bool call(tc::inplace_vector<T, N>& c, Iterator first, Iterator last) MAYTHROW
 		{
-			tc::append(c, tc::make_iterator_range(first, last));
+			tc::append(c, tc::slice(first, last));
 			return true;
 		}
 	};
-	template <typename T, tc::static_vector_size_t N>
-	struct is_empty_container<tc::static_vector<T, N>, void>
+	template <typename T, std::size_t N>
+	struct is_empty_container<tc::inplace_vector<T, N>, void>
 	{
-		static bool call(tc::static_vector<T, N> const& c) noexcept
+		static bool call(tc::inplace_vector<T, N> const& c) noexcept
 		{
 			return tc::empty(c);
 		}

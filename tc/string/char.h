@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -18,28 +17,9 @@ namespace tc {
 	using char_asciidigit = tc::restricted_enum<char, '0', '9'>;
 	using char_asciilower = tc::restricted_enum<char, 'a', 'z'>;
 	using char_asciiupper = tc::restricted_enum<char, 'A', 'Z'>;
-
-	namespace no_adl {
-#pragma push_macro("CUSTOMIZE_COMMON_TYPE_CHAR_ASCII")
-#define CUSTOMIZE_COMMON_TYPE_CHAR_ASCII(char_type) \
-		template<> \
-		struct common_type_decayed_impl<tc::char_ascii, char_type> { \
-			using type = char_type; \
-		}; \
-		template<> \
-		struct common_type_decayed_impl<char_type, tc::char_ascii> { \
-			using type = char_type; \
-		};
-
-		CUSTOMIZE_COMMON_TYPE_CHAR_ASCII(char)
-		CUSTOMIZE_COMMON_TYPE_CHAR_ASCII(wchar_t)
-		CUSTOMIZE_COMMON_TYPE_CHAR_ASCII(char16_t)
-		CUSTOMIZE_COMMON_TYPE_CHAR_ASCII(char32_t)
-#pragma pop_macro("CUSTOMIZE_COMMON_TYPE_CHAR_ASCII")
-	}
 }
 
-template<tc::char_type Char, Char chFirst, Char chLast>
+template<tc::actual_char Char, Char chFirst, Char chLast>
 struct std::char_traits<tc::restricted_enum<Char, chFirst, chLast>> final {
 	using char_type = tc::restricted_enum<Char, chFirst, chLast>;
 	using int_type = typename tc::char_traits<Char>::int_type;
@@ -123,8 +103,8 @@ namespace tc {
 #define tc_ascii(str) tc_as_constexpr(tc_ascii_val(str))
 
 namespace tc {
-	template <tc::string_template_param String>
-	constexpr bool is_ascii_string_literal = []{
+	template <tc::str_param String>
+	constexpr bool is_ascii_string_literal = []() consteval noexcept {
 		// Simple for loop to avoid any cyclic dependencies.
 		for (auto c : String) {
 			if (static_cast<unsigned>(tc::to_underlying(c)) > 0x7F) return false;
@@ -132,8 +112,8 @@ namespace tc {
 		return true;
 	}();
 
-	template <tc::string_template_param String>
-	constexpr auto string_literal = []<std::size_t ... I>(std::index_sequence<I...>){
+	template <tc::str_param String>
+	auto constexpr string_literal = []<std::size_t ... I>(std::index_sequence<I...>) consteval noexcept {
 		using char_type = tc::range_value_t<decltype(String)>;
 		static_assert(!std::same_as<char_type, wchar_t>, "use either u or U prefix to force UTF-16 or UTF-32; not L");
 
@@ -153,22 +133,22 @@ namespace tc {
 // u8"abc"_tc -> UTF-8 string with char type char
 // u"abc"_tc -> UTF-16 string with char type tc::char16
 // U"abc"_tc -> UTF-32 string with char type char32_t
-template <tc::string_template_param String>
-[[nodiscard]] constexpr auto operator""_tc() noexcept {
+template <tc::str_param String>
+[[nodiscard]] TC_CLANG_WORKAROUND_CONSTEVAL auto operator""_tc() noexcept {
 	return tc::string_literal<String>;
 }
 
 // 8-bit character literal is always ASCII.
-[[nodiscard]] constexpr auto operator""_tc(char const c) noexcept {
+[[nodiscard]] TC_CLANG_WORKAROUND_CONSTEVAL auto operator""_tc(char const c) noexcept {
 	return tc::char_ascii(c);
 }
-[[nodiscard]] constexpr auto operator""_tc(char8_t const c) noexcept {
+[[nodiscard]] TC_CLANG_WORKAROUND_CONSTEVAL auto operator""_tc(char8_t const c) noexcept {
 	return char(c);
 }
-[[nodiscard]] constexpr auto operator""_tc(char16_t const c) noexcept {
+[[nodiscard]] TC_CLANG_WORKAROUND_CONSTEVAL auto operator""_tc(char16_t const c) noexcept {
 	return tc::char16(c);
 }
-[[nodiscard]] constexpr auto operator""_tc(char32_t const c) noexcept {
+[[nodiscard]] TC_CLANG_WORKAROUND_CONSTEVAL auto operator""_tc(char32_t const c) noexcept {
 	return c;
 }
 // This is not portable.

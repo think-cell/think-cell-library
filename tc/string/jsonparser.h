@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -8,6 +7,7 @@
 
 #pragma once
 
+#include "jsonparser_fwd.h"
 #include "../interval.h"
 #include "char.h"
 #include "named.h"
@@ -16,40 +16,31 @@
 
 #include <boost/predef/architecture.h>
 #if BOOST_ARCH_X86
-# define TC_JSON_SIMD 1
-# include <emmintrin.h>
+#define TC_JSON_SIMD 1
+#include <emmintrin.h>
 #elif BOOST_ARCH_ARM
-# define TC_JSON_SIMD 1
-# ifdef TC_WIN
-#  include <arm64_neon.h> // https://developercommunity.visualstudio.com/t/ARM64EC-should-be-considered-in-arm_neon/1477300
-# else
-#  include <arm_neon.h>
-# endif
+#define TC_JSON_SIMD 1
+#ifdef TC_WIN
+#include <arm64_neon.h> // https://developercommunity.visualstudio.com/t/ARM64EC-should-be-considered-in-arm_neon/1477300
 #else
-# define TC_JSON_SIMD 0
+#include <arm_neon.h>
+#endif
+#else
+#define TC_JSON_SIMD 0
 #endif
 
 namespace tc::json {
 	namespace no_adl {
 		template<typename Func>
-		struct simple_error_handler {
+		struct simple_error_handler : tc::simple_error_handler_base<simple_error_handler<Func>> {
 			explicit constexpr simple_error_handler(Func func) noexcept
 				: m_func(tc_move(func))
 			{}
 
-			template<typename... Args>
-			void semantic_error(auto const& strJson, auto const& itch, Args&&...) const& MAYTHROW {
+			void operator()(auto const& strJson) const& MAYTHROW {
 				m_func(strJson);
 			}
-			void end_unexpected(auto const& strJson, auto const& itch) const& MAYTHROW {
-				m_func(strJson);
-			}
-			void end_expected(auto const& strJson, auto const& itch) const& MAYTHROW {
-				m_func(strJson);
-			}
-			void char_expected(auto const& strJson, auto const& itch, tc::char_ascii const ch) const& MAYTHROW {
-				m_func(strJson);
-			}
+
 			void null_expected(auto const& strJson, auto const& itch) const& MAYTHROW {
 				m_func(strJson);
 			}
@@ -80,9 +71,6 @@ namespace tc::json {
 			void invalid_escape(auto const& strJson, auto const& itch) const& MAYTHROW {
 				m_func(strJson);
 			}
-			void invalid_encoding(auto const& strJson, auto const& itch) const& MAYTHROW {
-				m_func(strJson);
-			}
 			void nesting_too_deep(auto const& strJson, auto const& itch) const& MAYTHROW {
 				m_func(strJson);
 			}
@@ -94,226 +82,114 @@ namespace tc::json {
 			}
 
 		private:
-			Func m_func;
+			TC_NO_UNIQUE_ADDRESS Func m_func;
 		};
 
-		template<typename Index, typename Char>
-		struct SDecodeAdaptorIndex final {
-			Index m_baseidx;
+		struct json_decode_adaptor_trait final {
+			template<typename Char>
+			static constexpr auto Escaped(Char const ch) noexcept {
+				return tc::make<Char>('\\')==ch;
+			}
 
-			friend bool operator==(SDecodeAdaptorIndex const& lhs, SDecodeAdaptorIndex const& rhs) noexcept = default;
-		};
-
-		template<typename Index>
-		struct SDecodeAdaptorIndex<Index, char> final {
-			Index m_baseidx;
-			int m_nCodeUnitIndex;
-
-			friend bool operator==(SDecodeAdaptorIndex const& lhs, SDecodeAdaptorIndex const& rhs) noexcept = default;
-		};
-
-		template< typename Rng >
-		struct [[nodiscard]] decode_adaptor
-			: tc::range_iterator_from_index<
-				decode_adaptor<Rng>,
-				SDecodeAdaptorIndex<tc::index_t<std::remove_reference_t<Rng>>, tc::range_value_t<Rng>>
-			>
-			, tc::range_adaptor_base_range<Rng>
-		{
-			constexpr decode_adaptor() = default;
-			using tc::range_adaptor_base_range<Rng>::range_adaptor_base_range;
-			using typename decode_adaptor::range_iterator_from_index::tc_index;
-
-			static constexpr bool c_bHasStashingIndex=tc::has_stashing_index<std::remove_reference_t<Rng>>::value;
-			static constexpr bool c_bPrefersForEach = true;
-
-		private:
-			using this_type = decode_adaptor;
-			using Char=tc::range_value_t<Rng>;
+			template<typename T>
+			static consteval bool NeedSubindex() noexcept {
+				return std::same_as<T, char>;
+			}
 
 			template<bool bIncrement>
-			tc::char16 ParseUTF16CodeUnit(tc::index_t<std::remove_reference_t<Rng>>& baseidx) const& MAYTHROW {
-				_ASSERT(!tc::at_end_index(this->base_range(), baseidx));
+			static constexpr tc::char16 ParseUTF16CodeUnit(auto& rng, auto& idx) noexcept(
+				tc::nothrow_traversable<decltype(rng)> &&
+				tc::nothrow_dereferenceable<tc::iterator_t<decltype(rng)>&>
+			) {
+				_ASSERT(!tc::at_end_index(rng, idx));
 				int n;
-				auto it = tc::make_iterator(this->base_range(), baseidx);
-				VERIFY(x3::parse(it, tc::end(this->base_range()), x3::uint_parser<int, 16, 4, 4>(), n ));
+				auto it = tc::make_iterator(rng, idx);
+				VERIFY(tc::parse_iterator(it, tc::end(rng), x3::uint_parser<int, 16, 4, 4>(), n ));
 				if constexpr(bIncrement) {
-					baseidx = tc::iterator2index<Rng>(it);
+					idx = tc::iterator_to_index<decltype(rng)>(it);
 				}
 				return static_cast<tc::char16>(n);
 			}
 
-			template<bool bIncrement, typename SinkChar, typename SinkCodepoint>
-			auto ProcessEscaped(tc::index_t<std::remove_reference_t<Rng>>& baseidx, SinkChar sinkch, SinkCodepoint sinkcp) const& MAYTHROW {
+			template<bool bIncrement, typename Rng>
+			static constexpr auto ProcessEscaped(tc::unused, Rng& rng, auto& idx, auto sink, auto& errorhandler) noexcept(
+				noexcept(tc::increment_index(rng, idx)) &&
+				noexcept(tc::dereference_index(rng, idx)) &&
+				noexcept(tc::at_end_index(rng, idx)) &&
+				noexcept(sink(std::declval<tc::range_value_t<Rng&> const&>())) &&
+				noexcept(sink(std::declval<std::conditional_t<std::same_as<tc::range_value_t<Rng&>, tc::char16>, tc::char16, char32_t> const&>())) &&
+				noexcept(errorhandler.OnError())
+			) {
 				 // read_string should have ensured well-formed escaping, so we can _ASSERT for it.
-				auto& base=this->base_range();
-				tc::increment_index(base, baseidx);
-				_ASSERT(!tc::at_end_index(base, baseidx));
-				auto const ch=tc::dereference_index(base, baseidx);
+				using Char=tc::range_value_t<Rng&>;
+				tc::increment_index(rng, idx);
+				_ASSERT(!tc::at_end_index(rng, idx));
+				auto const ch=tc::dereference_index(rng, idx);
 				switch_no_default(ch) {
-				case tc::explicit_cast<Char>('"'):
-				case tc::explicit_cast<Char>('\\'):
-				case tc::explicit_cast<Char>('/'):
-					if constexpr(bIncrement) tc::increment_index(base, baseidx);
-					return sinkch(ch);
-				case tc::explicit_cast<Char>('b'):
-					if constexpr(bIncrement) tc::increment_index(base, baseidx);
-					return sinkch(tc::explicit_cast<Char>('\b'));
-				case tc::explicit_cast<Char>('f'):
-					if constexpr(bIncrement) tc::increment_index(base, baseidx);
-					return sinkch(tc::explicit_cast<Char>('\f'));
-				case tc::explicit_cast<Char>('n'):
-					if constexpr(bIncrement) tc::increment_index(base, baseidx);
-					return sinkch(tc::explicit_cast<Char>('\n'));
-				case tc::explicit_cast<Char>('r'):
-					if constexpr(bIncrement) tc::increment_index(base, baseidx);
-					return sinkch(tc::explicit_cast<Char>('\r'));
-				case tc::explicit_cast<Char>('t'):
-					if constexpr(bIncrement) tc::increment_index(base, baseidx);
-					return sinkch(tc::explicit_cast<Char>('\t'));
-				case tc::explicit_cast<Char>('u'):
-					tc::increment_index(base, baseidx);
+				case tc::make<Char>('"'):
+				case tc::make<Char>('\\'):
+				case tc::make<Char>('/'):
+					if constexpr(bIncrement) tc::increment_index(rng, idx);
+					return sink(ch);
+				case tc::make<Char>('b'):
+					if constexpr(bIncrement) tc::increment_index(rng, idx);
+					return sink(tc::make<Char>('\b'));
+				case tc::make<Char>('f'):
+					if constexpr(bIncrement) tc::increment_index(rng, idx);
+					return sink(tc::make<Char>('\f'));
+				case tc::make<Char>('n'):
+					if constexpr(bIncrement) tc::increment_index(rng, idx);
+					return sink(tc::make<Char>('\n'));
+				case tc::make<Char>('r'):
+					if constexpr(bIncrement) tc::increment_index(rng, idx);
+					return sink(tc::make<Char>('\r'));
+				case tc::make<Char>('t'):
+					if constexpr(bIncrement) tc::increment_index(rng, idx);
+					return sink(tc::make<Char>('\t'));
+				case tc::make<Char>('u'):
+					tc::increment_index(rng, idx);
 					{
 						if constexpr(std::same_as<Char, tc::char16>) {
-							return sinkch(ParseUTF16CodeUnit<bIncrement>(baseidx));
+							return sink(ParseUTF16CodeUnit<bIncrement>(rng, idx));
 						} else {
-							char32_t ch32 = U'\uFFFD'; // REPLACEMENT CHARACTER
-							tc::char16 const ch0 = ParseUTF16CodeUnit<true>(baseidx);
+							tc::char16 const ch0 = ParseUTF16CodeUnit<true>(rng, idx);
 							if(tc::is_leading_codeunit(ch0)) {
-								if(!tc::at_end_index(base, baseidx) && tc::char_ascii('\\') == tc::dereference_index(base, baseidx)) {
-									std::conditional_t<bIncrement, tc::decay_t<decltype(baseidx)>, decltype(baseidx)> baseidxPeek = baseidx;
-									tc::increment_index(base, baseidxPeek);
-									_ASSERT(!tc::at_end_index(base, baseidxPeek));
-									if('u'_tc == tc::dereference_index(base, baseidxPeek)) {
-										tc::increment_index(base, baseidxPeek);
-										tc::char16 const ch1 = ParseUTF16CodeUnit<bIncrement>(baseidxPeek);
+								if(!tc::at_end_index(rng, idx) && tc::char_ascii('\\') == tc::dereference_index(rng, idx)) {
+									std::conditional_t<bIncrement, tc::decay_t<decltype(idx)>, decltype(idx)> idxPeek = idx;
+									tc::increment_index(rng, idxPeek);
+									_ASSERT(!tc::at_end_index(rng, idxPeek));
+									if('u'_tc == tc::dereference_index(rng, idxPeek)) {
+										tc::increment_index(rng, idxPeek);
+										tc::char16 const ch1 = ParseUTF16CodeUnit<bIncrement>(rng, idxPeek);
 										if(tc::is_trailing_codeunit(ch1)) {
-											if constexpr(bIncrement) baseidx = tc_move(baseidxPeek); // only consume subsequent UTF-16 escape sequence, if a valid UTF-16 code unit sequence is formed.
-											ch32 = tc::surrogate_pair_value(ch0, ch1);
+											if constexpr(bIncrement) idx = tc_move(idxPeek); // only consume subsequent UTF-16 escape sequence, if a valid UTF-16 code unit sequence is formed.
+											return sink(tc::surrogate_pair_value(ch0, ch1));
 										}
 									}
 								}
 							} else if(!tc::is_trailing_codeunit(ch0)) {
-								tc::assign_explicit_cast(ch32, ch0);
+								return sink(tc::make<char32_t>(ch0));
 							}
-							if constexpr(std::same_as<Char, char32_t>) {
-								return sinkch(ch32);
-							} else {
-								return sinkcp(ch32);
-							}
+							errorhandler.OnError(); // MAYTHROW
+							return sink(U'\uFFFD'); // REPLACEMENT CHARACTER
 						}
 					}
-				}
-			}
-
-
-			STATIC_FINAL(begin_index)() const& return_MAYTHROW(
-				tc_index{this->base_begin_index()} // m_nCodeUnitIndex zero-initialized, if present
-			)
-
-			STATIC_FINAL(end_index)() const& MAYTHROW requires tc::has_end_index<Rng> {
-				return tc_index{this->base_end_index()}; // m_nCodeUnitIndex zero-initialized, if present
-			}
-
-			STATIC_FINAL(at_end_index)(tc_index const& idx) const& return_MAYTHROW(
-				tc::at_end_index(this->base_range(), idx.m_baseidx)
-			)
-
-			STATIC_FINAL(dereference_index)(tc_index const& idx) const& MAYTHROW {
-				auto& base=this->base_range();
-				auto t=tc::dereference_index(base, idx.m_baseidx); // we return characters, which we can always return by value
-				if(tc::char_ascii('\\')==t) {
-					return ProcessEscaped<false>(
-						tc::as_lvalue(tc::decay_copy(idx.m_baseidx)),
-						/*sinkch*/tc::identity(),
-						/*sinkcp*/[&](auto const ch32) noexcept {
-							STATICASSERTSAME(decltype(ch32), char32_t const);
-							return tc::codepoint_codeunit_at<Char>(static_cast<unsigned int>(ch32), idx.m_nCodeUnitIndex);
-						}
-					);
-				} else {
-					return t;
-				}
-			}
-
-			STATIC_FINAL(increment_index)(tc_index& idx) const& MAYTHROW -> void {
-				auto& base=this->base_range();
-				if(tc::char_ascii('\\')==tc::dereference_index(base, idx.m_baseidx)) {
-					auto baseidxOriginal = idx.m_baseidx;
-					ProcessEscaped<true>(
-						idx.m_baseidx,
-						/*sinkch*/tc::noop(),
-						/*sinkcp*/[&](auto const ch32) noexcept {
-							if constexpr(std::same_as<Char, char>) {
-								if(++idx.m_nCodeUnitIndex == tc::codepoint_codeunit_count<char>(static_cast<unsigned int>(ch32))) {
-									idx.m_nCodeUnitIndex = 0;
-								} else {
-									idx.m_baseidx = tc_move(baseidxOriginal);
-								}
-							}
-						}
-					);
-				} else {
-					tc::increment_index(base, idx.m_baseidx);
-					_ASSERTDEBUGEQUAL(idx.m_nCodeUnitIndex, 0);
-				}
-			}
-
-		public:
-			static constexpr auto border_base_index(tc_index const& idx) noexcept {
-				if constexpr( std::same_as<Char, char> ) {
-					_ASSERTEQUAL(idx.m_nCodeUnitIndex, 0);
-				}
-				return idx.m_baseidx;
-			}
-
-			template<typename Sink>
-			auto operator()(Sink const sink) const& MAYTHROW -> tc::common_type_t<
-				decltype(tc::continue_if_not_break(sink, std::declval<Char const&>())),
-				tc::constant<tc::continue_>
-			> {
-				auto& base=this->base_range();
-				auto idx=this->base_begin_index();
-				for(;;) {
-					if(tc::at_end_index(base, idx)) return tc::constant<tc::continue_>();
-					if(tc::char_ascii('\\')!=tc::dereference_index(base, idx)) {
-						auto idxBegin=idx;
-						do {
-							tc::increment_index(base, idx);
-							if(tc::at_end_index(base, idx)) {
-								return tc::for_each(tc::slice(base, idxBegin, idx), sink);
-							}
-						} while(tc::char_ascii('\\')!=tc::dereference_index(base, idx));
-						tc_return_if_break( tc::for_each(tc::slice(base, idxBegin, idx), sink) );
-					}
-					tc_return_if_break( ProcessEscaped<true>(
-						idx,
-						[&](auto const ch) MAYTHROW {
-							return tc::continue_if_not_break(sink, ch);
-						},
-						[&](auto const ch32) MAYTHROW {
-							return tc::for_each(tc::convert_enc<Char>(tc::single(tc::decay_copy(ch32))), sink);
-						}
-					) );
 				}
 			}
 		};
 	}
-}
 
-namespace tc {
-	template<typename Rng>
-	constexpr auto enable_stable_index_on_move<tc::json::no_adl::decode_adaptor<Rng>> = tc::stable_index_on_move<Rng>;
-}
-
-namespace tc::json {
 	template<typename Rng>
 	constexpr auto decode(Rng&& rng)
-		return_ctor_noexcept( no_adl::decode_adaptor<Rng>, (aggregate_tag, tc_move_if_owned(rng)) )
+		return_ctor_noexcept( tc::decode_adaptor<Rng BOOST_PP_COMMA() no_adl::json_decode_adaptor_trait>, (aggregate_tag, tc_move_if_owned(rng)) )
 
 	using no_adl::simple_error_handler;
 
 	// The inline here is necessary to ensure that the type of the lambda is the same in all compilation units.
+	template <typename T>
+	inline auto constexpr throw_ = tc::json::simple_error_handler([](tc::unused) THROW(T) {
+		throw T();
+	});
 	template <typename T>
 	inline auto constexpr assert_and_throw = tc::json::simple_error_handler([](tc::unused) THROW(T) {
 		_ASSERTNOTIFYFALSE; throw T();
@@ -322,45 +198,56 @@ namespace tc::json {
 		_ASSERTNORETURNFALSE;
 	});
 
+	namespace group_parse_detail {
+		template <typename Fn, typename Parser>
+		decltype(auto) invoke_with_parser(Fn const& fn, Parser& parser) MAYTHROW {
+			if constexpr (tc::invocable<Fn const&, Parser&>) {
+				TC_RETURNS_VOID(tc_invoke(fn, parser));
+			} else {
+				return fn();
+			}
+		}
+	}
+
 	namespace no_adl {
 		template<bool c_bRequired, typename... Keys>
 		struct group final {
-		private:
-			tc::tuple<Keys...> m_tplkey;
-
-			template <typename Fn, typename Parser>
-			static decltype(auto) invoke_with_parser(Fn const& fn, Parser& parser) {
-				if constexpr (tc::invocable<Fn const&, Parser&>) {
-					RETURNS_VOID(tc_invoke(fn, parser));
-				} else {
-					return fn();
-				}
-			}
-
 			using ResultT = tc::common_type_t<boost::mp11::mp_eval_or<void, tc::invoke_result_t, decltype(std::declval<Keys>().m_t)>...>;
 			using OptionalResultT = std::conditional_t<std::is_void<ResultT>::value, bool, std::optional<ResultT>>;
+
+			static constexpr tc::span<tc::char_ascii const> c_astrKeys[]= { Keys::c_strName... };
+			static auto constexpr c_bHasResult = !std::is_void<ResultT>::value;
+
+		private:
+			TC_NO_UNIQUE_ADDRESS tc::tuple<Keys...> m_tplkey;
+
 			OptionalResultT m_oresult = {}; // value initialize: bool to false, optional to nullopt
 
-		public:
-			static constexpr auto c_bHasResult = !std::is_void<ResultT>::value;
-			static constexpr tc::span<tc::char_ascii const> c_astrKeys[]= { Keys::c_strName... };
-
-			explicit group(Keys... keys) noexcept : m_tplkey{keys...} {}
-
-			bool parse(auto& parser, auto const& strParsedName) & MAYTHROW {
-				return tc::any_of(m_tplkey, [&](auto const& key) MAYTHROW {
-					if (!tc::equal(strParsedName, key.c_strName)) return false;
+			template<typename Parser, typename StrParsedName>
+			struct fn_parse_pred final { // MSVC workaround: not a lambda for shorter symbol names
+				OptionalResultT& m_oresult;
+				Parser& m_parser;
+				StrParsedName const& m_strParsedName;
+				bool operator()(auto const& key) const& MAYTHROW {
+					if (!tc::equal(m_strParsedName, key.c_strName)) return false;
 
 					if (m_oresult) {
-						parser.template may_contain_only_one_of_keys<c_astrKeys>(); // MAYTHROW
+						m_parser.template may_contain_only_one_of_keys<c_astrKeys>(); // MAYTHROW
 					} else if constexpr (c_bHasResult) {
-						tc::optional_emplace(m_oresult, invoke_with_parser(key.m_t, parser));
+						tc::optional_emplace(m_oresult, group_parse_detail::invoke_with_parser(key.m_t, m_parser)); // MAYTHROW
 					} else {
-						invoke_with_parser(key.m_t, parser);
+						group_parse_detail::invoke_with_parser(key.m_t, m_parser); // MAYTHROW
 						m_oresult = true;
 					}
 					return true;
-				});
+				}
+			};
+
+		public:
+			explicit(1==sizeof...(Keys)) group(Keys... keys) noexcept : m_tplkey{keys...} {}
+
+			bool parse(auto& parser, auto const& strParsedName) & MAYTHROW {
+				return tc::any_of(m_tplkey, fn_parse_pred<decltype(parser), decltype(strParsedName)>{m_oresult, parser, strParsedName});
 			}
 
 			void finalize(auto& parser) const& MAYTHROW {
@@ -373,7 +260,7 @@ namespace tc::json {
 
 			auto result() && noexcept(std::is_nothrow_move_constructible<ResultT>::value) {
 				if constexpr (c_bRequired) {
-					if constexpr (c_bHasResult) {
+					if constexpr (!std::is_void<ResultT>::value) {
 						return *tc_move(m_oresult); // result is ResultT
 					} else {
 						return; // result is void
@@ -399,10 +286,12 @@ namespace tc::json {
 
 		template<typename String, typename ErrorHandler>
 		struct [[nodiscard]] parser : parser_base<String, ErrorHandler> {
-			using typename parser_base<String, ErrorHandler>::char_type;
+			using base_ = parser_base<String, ErrorHandler>;
+			using typename base_::char_type;
+			using slice_type = tc::slice_t<decltype(std::declval<base_&>().input())>;
 
 			explicit parser(String&& strInput, ErrorHandler errorhandler) MAYTHROW
-				: parser_base<String, ErrorHandler>(tc_move_if_owned(strInput), tc_move(errorhandler))
+				: base_(tc_move_if_owned(strInput), tc_move(errorhandler))
 			{
 				this->skip_whitespace(); // guarantees !end()
 			}
@@ -455,8 +344,7 @@ namespace tc::json {
 
 			template<typename T>
 			std::optional<T> number() & MAYTHROW {
-				static_assert(tc::common_range<String>, "Spirit requires common ranges"); // TODO?
-				if ( auto const ch = this->unchecked_peek(); '-'_tc != ch && !tc::make_interval('0'_tc, '9'_tc).contains_inclusive(ch) ) {
+				if ( auto const ch = this->unchecked_peek(); '-'_tc != ch && !tc::interval('0'_tc, '9'_tc).contains_inclusive(ch) ) {
 					return std::nullopt;
 				}
 
@@ -496,7 +384,7 @@ namespace tc::json {
 			auto number() & MAYTHROW {
 				using Result = std::optional<decltype(tc::slice(this->input(), this->position(), this->position()))>;
 
-				tc_static_auto_constexpr(digits, "0123456789"_tc);
+				static auto constexpr digits = "0123456789"_tc;
 				auto const skip_one_or_more_digits = [&]() MAYTHROW {
 					if (!this->one_of(digits)) {
 						this->template error<tc_mem_fn(.number_expected)>(); // MAYTHROW
@@ -584,7 +472,8 @@ namespace tc::json {
 
 			auto string() & MAYTHROW {
 				using Result = std::optional<decltype(read_string())>;
-				switch(this->unchecked_peek()) {
+
+				switch (this->unchecked_peek()) {
 				case '"': {
 					this->unchecked_increment();
 					auto result = read_string(); // MAYTHROW
@@ -610,18 +499,33 @@ namespace tc::json {
 				}
 			}
 			auto expect_non_empty_string() & MAYTHROW {
-				auto str = expect_string();
-				if (tc::empty(str)) this->semantic_error();
+				auto str = expect_string(); // MAYTHROW
+				if (tc::empty(str)) this->semantic_error(); // MAYTHROW
 				return str;
+			}
+			auto expect_enum(auto const& astrNames) & MAYTHROW {
+				static_assert(tc::dense_map_like<decltype(astrNames)>);
+
+				tc_auto_cref(strParsedName, expect_string()); // MAYTHROW
+				if (auto const oenum = tc::find_unique_if<tc::return_element_key_or_none>(
+					astrNames,
+					[&](auto const& strName) noexcept {
+						return tc::equal(strParsedName, strName);
+					}
+				)) {
+					return oenum.value();
+				} else {
+					this->semantic_error(); // MAYTHROW
+				}
 			}
 
 			//-------------------------------------------------------------------------------------------------------------------------
 			// Array
-			bool array()& MAYTHROW {
+			bool array_begin() & MAYTHROW {
 				switch (this->unchecked_peek()) {
 				case '[':
 					this->unchecked_increment();
-					VERIFY(tc::change(this->m_bAtArrayOrObjectStart, true));
+					VERIFYPRED(this->m_bAtArrayOrObjectStart, !_) = true;
 					this->skip_whitespace(); // MAYTHROW
 					return true;
 
@@ -629,13 +533,14 @@ namespace tc::json {
 					return false;
 				}
 			}
-			void expect_array() & MAYTHROW {
-				if (!array()) {
+			void expect_array_begin() & MAYTHROW {
+				if (!array_begin()) {
 					this->template error<tc_mem_fn(.array_expected)>(); // MAYTHROW
 				}
 			}
 
 			bool element() & MAYTHROW {
+				if (m_bDiscard) this->discard_until_position();
 				// After some value (null/boolean/number/string/array/object) ends, we allow EOI by calling skip_whitespace_maybe_end()
 				// because it may be the root value. If it is not, another element() or key() must follow, so there, we must check for EOI.
 				this->expect_not_end(); // MAYTHROW
@@ -664,52 +569,40 @@ namespace tc::json {
 				}
 			}
 
-			template <typename Func> requires tc::invocable<Func&, std::size_t>
-			auto elements(Func func) & MAYTHROW {
-				using result_t = decltype(func(std::size_t(0)));
-				return tc::generator_range_output<result_t&&>([this, func=tc_move(func)](auto sink) MAYTHROW {
-					auto const invoke_sink = [&](std::size_t const idx) MAYTHROW {
-						try
-						{
-							return tc::continue_if_not_break(sink, func(idx));
-						} catch (skip_exception const&) {
-							while (element()) skip_value();
-							throw;
-						}
-					};
-
-					if constexpr (std::is_same<decltype(invoke_sink(0)), tc::constant<tc::break_>>::value) {
-						if (element()) {
-							tc::discard(invoke_sink(0));
-							while (element()) skip_value();
-							return tc::break_;
-						} else {
-							return tc::continue_;
-						}
-					} else if constexpr (std::is_same<decltype(invoke_sink(0)), tc::constant<tc::continue_>>::value) {
-						for (std::size_t idx = 0; element(); ++idx) {
-							tc::discard(invoke_sink(idx));
-						}
-						return tc::constant<tc::continue_>{};
-					} else {
-						for (std::size_t idx = 0; element(); ++idx) {
-							if (tc::break_ == invoke_sink(idx)) {
+			auto elements_as_range() & MAYTHROW {
+				return tc::generator_range_output<tc::tuple<>>([this](auto sink) MAYTHROW {
+					try {
+						if constexpr (std::same_as<decltype(tc::yield(sink, tc::tie())), tc::constant<tc::break_>>) {
+							if (element()) {
+								tc::discard(tc::yield(sink, tc::tie()));
 								while (element()) skip_value();
 								return tc::break_;
+							} else {
+								return tc::continue_;
 							}
+						} else if constexpr (std::same_as<decltype(tc::yield(sink, tc::tie())), tc::constant<tc::continue_>>) {
+							while (element()) {
+								tc::discard(tc::yield(sink, tc::tie()));
+							}
+							return tc::constant<tc::continue_>{};
+						} else {
+							while (element()) {
+								if (tc::break_ == tc::yield(sink, tc::tie())) {
+									while (element()) skip_value();
+									return tc::break_;
+								}
+							}
+							return tc::continue_;
 						}
-						return tc::continue_;
+					} catch (skip_exception const&) {
+						while (element()) skip_value();
+						throw;
 					}
 				});
 			}
-			template<typename Func> requires tc::invocable<Func&> && (!tc::invocable<Func&, std::size_t>)
-			auto elements(Func func) & MAYTHROW {
-				return elements([func = tc_move(func)](std::size_t) return_decltype_allow_xvalue_MAYTHROW(func()));
-			}
-			template<typename Func> requires tc::invocable<Func&> || tc::invocable<Func&, std::size_t>
-			auto expect_array(Func func) & MAYTHROW {
-				expect_array();
-				return elements(tc_move(func));
+			auto expect_array_as_range() & MAYTHROW {
+				expect_array_begin();
+				return elements_as_range();
 			}
 
 			void expect_array_end() & MAYTHROW {
@@ -717,33 +610,18 @@ namespace tc::json {
 				this->skip_whitespace_maybe_end();
 			}
 
-			template <typename Sink> requires tc::invocable<Sink const&, std::size_t>
-			auto for_each_element(Sink const sink) & MAYTHROW 
-				-> tc::common_type_t<decltype(tc::continue_if_not_break(std::declval<Sink const&>(), std::size_t(0))), tc::constant<tc::continue_>> {
-				for (std::size_t idx = 0; element(); ++idx) {
-					try {
-						auto const boc = tc::continue_if_not_break(sink, idx);
-						if constexpr (!std::same_as<std::remove_const_t<decltype(boc)>, tc::constant<tc::continue_>>) {
-							if (tc::break_ == boc) {
-								while (element()) skip_value();
-								return tc::constant<tc::break_>();
-							}
-						}
-					} catch (skip_exception const&) {
-						while (element()) skip_value();
-						throw;
-					}
-				}
-				return tc::constant<tc::continue_>();
+			auto for_each_element(auto&& sink) & MAYTHROW {
+				return tc::for_each(elements_as_range(), tc_move_if_owned(sink));
 			}
-			template <typename Sink> requires tc::invocable<tc::decay_t<Sink> const&> && (!tc::invocable<tc::decay_t<Sink> const&, std::size_t>)
-			auto for_each_element(Sink&& sink) & MAYTHROW {
-				return for_each_element([sink = tc_move_if_owned(sink)](std::size_t) return_decltype_MAYTHROW(sink()));
+
+			auto expect_array(auto&& sink) & MAYTHROW {
+				expect_array_begin();
+				return for_each_element(tc_move_if_owned(sink));
 			}
 
 			template<typename Func>
 			auto expect_single_element_or_empty_array(Func func) & MAYTHROW {
-				expect_array();
+				expect_array_begin();
 				using T = decltype(func());
 				using OptT = std::conditional_t<std::is_void<T>::value, bool, std::optional<T>>;
 				OptT ot{}; // if bool, value-initialize to false, otherwise to std::nullopt
@@ -765,7 +643,7 @@ namespace tc::json {
 			}
 			template<typename Func>
 			auto expect_single_element(Func func) & MAYTHROW {
-				expect_array();
+				expect_array_begin();
 				expect_element();
 				try {
 					if constexpr (std::is_void<decltype(func())>::value) {
@@ -784,11 +662,11 @@ namespace tc::json {
 
 			//-------------------------------------------------------------------------------------------------------------------------
 			// Object
-			bool object() & MAYTHROW {
+			bool object_begin() & MAYTHROW {
 				switch (this->unchecked_peek()) {
 				case '{':
 					this->unchecked_increment();
-					VERIFY(tc::change(this->m_bAtArrayOrObjectStart, true));
+					VERIFYPRED(this->m_bAtArrayOrObjectStart, !_) = true;
 					this->skip_whitespace(); // MAYTHROW
 					return true;
 
@@ -796,13 +674,14 @@ namespace tc::json {
 					return false;
 				}
 			}
-			void expect_object() & MAYTHROW {
-				if (!object()) {
+			void expect_object_begin() & MAYTHROW {
+				if (!object_begin()) {
 					this->template error<tc_mem_fn(.object_expected)>(); // MAYTHROW
 				}
 			}
 
 			auto key() & MAYTHROW {
+				if (m_bDiscard) this->discard_until_position();
 				// After some value (object/array/number/boolean/...) ends, we allow EOI by calling skip_whitespace_maybe_end()
 				// because it may be the root value. If it is not, another element() or key() must follow, so there, we must check for EOI.
 				this->expect_not_end();
@@ -833,7 +712,7 @@ namespace tc::json {
 					this->expect_literal(":"_tc);
 					this->skip_whitespace();
 
-					return tc::explicit_cast<Result>(tc_move(strKey));
+					return tc::make<Result>(tc_move(strKey));
 				}
 			}
 
@@ -856,12 +735,13 @@ namespace tc::json {
 			}
 			template <typename... Groups> requires( 0<sizeof...(Groups) )
 			void expect_object(Groups&&... group) & MAYTHROW {
-				expect_object();
+				expect_object_begin();
 				members(tc_move_if_owned(group)...);
 			}
 
 			template <typename Group> requires std::is_rvalue_reference<Group&&>::value
 			[[nodiscard]] auto expect_single_member_object(Group&& group) & MAYTHROW {
+				tc_scoped_assign(m_bDiscard, false); // value returned needs to survive
 				expect_object(group);
 				return tc_move(group).result();
 			}
@@ -907,14 +787,14 @@ namespace tc::json {
 						if (bitsetIsArray.size() <= nNestingLevel) {
 							this->template error<tc_mem_fn(.nesting_too_deep)>(); // MAYTHROW
 						}
-						VERIFY(array()); // MAYTHROW
+						VERIFY(array_begin()); // MAYTHROW
 						bitsetIsArray.set(nNestingLevel++);
 						break;
 					case '{':
 						if (bitsetIsArray.size() <= nNestingLevel) {
 							this->template error<tc_mem_fn(.nesting_too_deep)>(); // MAYTHROW
 						}
-						VERIFY(object()); // MAYTHROW
+						VERIFY(object_begin()); // MAYTHROW
 						bitsetIsArray.reset(nNestingLevel++);
 						break;
 
@@ -924,13 +804,19 @@ namespace tc::json {
 					}
 					for(;;) {
 						if(0==nNestingLevel) return;
-						if(bitsetIsArray.test(nNestingLevel - 1) ? element() : tc::explicit_cast<bool>(key())) break;
+						if(bitsetIsArray.test(nNestingLevel - 1) ? element() : tc::make<bool>(key())) break;
 						--nNestingLevel;
 					}
 				}
 			}
 
-			using parser_base<String, ErrorHandler>::expect_end;
+			slice_type as_json() & MAYTHROW {
+				auto const itchBegin = this->position();
+				skip_value();
+				return tc::slice(this->input(), itchBegin, this->position());
+			}
+
+			using base_::expect_end;
 
 		private:
 			// Precondition: We have just consumed the opening '"'.
@@ -938,10 +824,11 @@ namespace tc::json {
 				auto itchBegin = this->position();
 
 				#if TC_JSON_SIMD
-				if constexpr (sizeof(char_type) == 1 && tc::contiguous_range<String> && tc::common_range<String>) {
+				if constexpr (sizeof(char_type) == 1 && tc::has_contiguous_slice<decltype(itchBegin), decltype(this->end_position())>) {
 					// Quickly fast forward to first occurrence of byte values 0-0x1F (control characters), 0x22 ("), 0x5C (\) or 0x80-0xFF (non-ascii).
-					auto it = this->position();
-					auto const end = this->end_position();
+					auto const rngchSlice = tc::contiguous_slice(itchBegin, this->end_position());
+					auto it = tc::begin(rngchSlice);
+					auto const end = tc::end(rngchSlice);
 					for(;;) {
 						if (16 <= end - it) {
 						#if BOOST_ARCH_X86
@@ -984,7 +871,7 @@ namespace tc::json {
 							break;
 						}
 					}
-					this->set_position(it);
+					this->set_position(tc::make<decltype(itchBegin)>(it));
 				}
 				#endif
 
@@ -1016,7 +903,7 @@ namespace tc::json {
 						case 'u':
 							this->unchecked_increment();
 							for (auto i = 0; i < 4; ++i) {
-								if (!this->char_class(tc_fn(tc::isasciixdigit))) {
+								if (!this->char_class(tc_fn(tc::is_ascii_xdigit))) {
 									this->template error<tc_mem_fn(.invalid_escape)>(); // MAYTHROW
 								}
 							}
@@ -1028,7 +915,7 @@ namespace tc::json {
 						break;
 
 					default:
-						if (tc::make_interval(0x00, 0x1F).contains_inclusive(ch)) {
+						if (tc::interval(0x00, 0x1F).contains_inclusive(ch)) {
 							// The control characters (U+0000 through U+001F) must be escaped (RFC 8259). U+007F is fine.
 							this->template error<tc_mem_fn(.unescaped_control_character)>(); // MAYTHROW
 						} else {
@@ -1043,6 +930,7 @@ namespace tc::json {
 			}
 
 			bool m_bAtArrayOrObjectStart = false;
+			bool m_bDiscard = true;
 		};
 
 		template<typename String, typename ErrorHandler>
@@ -1051,10 +939,11 @@ namespace tc::json {
 	using no_adl::parser;
 	using no_adl::skip_exception;
 
+	inline auto constexpr c_abyteUTF8BOM = tc::make_array<unsigned char>(tc::aggregate_tag, 0xEF, 0xBB, 0xBF);
+
 	// Json uses only UTF-8 encoding: https://tools.ietf.org/html/rfc8259#section-8.1
 	// ' JSON text exchanged between systems that are not part of a closed ecosystem MUST be encoded using UTF-8 [RFC3629].'
-	template<typename Rng>
-	decltype(auto) remove_bom(Rng&& rngbyte) {
-		return tc::starts_with<tc::return_drop_or_all>(tc_move_if_owned(rngbyte), tc_as_constexpr(tc::make_array<unsigned char>(tc::aggregate_tag, 0xef, 0xbb, 0xbf)));
+	[[nodiscard]] decltype(auto) remove_bom(auto&& rngbyte) MAYTHROW {
+		return tc::starts_with<tc::return_drop_or_all>(tc_move_if_owned(rngbyte), c_abyteUTF8BOM);
 	}
 }

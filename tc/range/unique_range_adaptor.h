@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -94,6 +93,32 @@ namespace tc {
 				}
 			}
 		}
+
+		namespace no_adl {
+			template<typename ValueType, typename Equals, typename Sink>
+			struct unique_sink {
+				static_assert(tc::decayed<Sink>);
+				using guaranteed_break_or_continue = std::conditional_t<
+					std::same_as<tc::constant<tc::continue_>, guaranteed_break_or_continue_t<Sink>>,
+					tc::constant<tc::continue_>,
+					tc::break_or_continue
+				>; 
+				TC_NO_UNIQUE_ADDRESS Equals m_equals;
+				TC_NO_UNIQUE_ADDRESS Sink m_sink;
+				std::optional<ValueType> m_ovalLast;
+
+				template<typename T>
+				TC_DEBUGINLINE constexpr auto operator()(T&& t) & MAYTHROW {
+					bool const bSkip = m_ovalLast && m_equals(*tc::as_const(m_ovalLast), tc::as_const(t)); // MAYTHROW
+					auto& valLast = tc::optional_emplace(m_ovalLast, tc_move_if_owned(t));
+					return tc_conditional_prvalue_as_val(
+						bSkip,
+						tc::constant<tc::continue_>(),
+						tc::yield(m_sink, valLast) // MAYTHROW
+					);
+				}
+			};
+		}
 	}
 
 	namespace unique_adaptor_adl {
@@ -102,17 +127,17 @@ namespace tc {
 
 		template<typename Rng, typename Equals>
 		struct [[nodiscard]] unique_adaptor<Rng, Equals, false> : tc::range_adaptor_base_range<Rng>, tc::range_output_from_base_range {
-			explicit constexpr unique_adaptor(auto&& rng, auto&& equals) noexcept
+			TC_DEBUGINLINE explicit constexpr unique_adaptor(auto&& rng, auto&& equals) noexcept
 				: tc::range_adaptor_base_range<Rng>(aggregate_tag, tc_move_if_owned(rng))
 				, m_equals(tc_move_if_owned(equals))
 			{}
 
 		protected:
 			static_assert(tc::decayed<Equals>);
-			Equals m_equals;
+			TC_NO_UNIQUE_ADDRESS Equals m_equals;
 
 		public:
-			template<tc::decayed_derived_from<unique_adaptor> Self, typename Sink>
+			template<tc::reference_derived_from<unique_adaptor> Self, typename Sink>
 			friend constexpr auto for_each_impl(Self&& self, Sink&& sink) MAYTHROW {
 				if constexpr( tc::range_with_iterators<Rng> ) {
 					decltype(auto) rng = self.base_range();
@@ -126,7 +151,7 @@ namespace tc {
 					auto* ppairidxorefPrev = std::addressof(apairidxref[1]);
 					auto* ppairidxorefCurrent = std::addressof(apairidxref[0]);
 					ppairidxorefCurrent->first = { self.base_begin_index() };
-					using BreakOrContinue = tc::common_type_t<decltype(tc::continue_if_not_break(sink, **ppairidxorefCurrent->second)), tc::constant<tc::continue_>>;
+					using BreakOrContinue = tc::common_type_t<decltype(tc::yield(sink, **ppairidxorefCurrent->second)), tc::constant<tc::continue_>>;
 
 					bool bFirst = true;
 
@@ -140,23 +165,23 @@ namespace tc {
 							}
 							return !bEqual;
 						}() ) {
-							tc_return_if_break(tc::implicit_cast<BreakOrContinue>(tc::continue_if_not_break(sink, **ppairidxorefCurrent->second) /* MAYTHROW */));
+							tc_return_if_break(tc::implicit_cast<BreakOrContinue>(tc::yield(sink, **ppairidxorefCurrent->second) /* MAYTHROW */));
 						}
+#ifdef TC_MSVC_WORKAROUND
+						// std::swap triggers C2999: maximum template instantiation depth of 1000 exceeded
+						ppairidxorefCurrent = tc::exchange(ppairidxorefPrev, ppairidxorefCurrent);
+#else
 						tc::swap(ppairidxorefPrev, ppairidxorefCurrent);
+#endif
 						ppairidxorefCurrent->first = ppairidxorefPrev->first;
 						tc::increment_index(rng, ppairidxorefCurrent->first); // MAYTHROW
 					}
 
 					return tc::implicit_cast<BreakOrContinue>(tc::constant<tc::continue_>());
 				} else {
-					std::optional<tc::range_value_t<decltype(std::declval<Self>().base_range())>> ovalLast;
-					return tc::for_each(tc_move_if_owned(self).base_range(), [&](auto&& elem) MAYTHROW {
-						bool const bSkip = tc::and_then(ovalLast, [&](auto const& valLast) MAYTHROW {
-							return self.m_equals(valLast, tc::as_const(elem)); // MAYTHROW
-						});
-						tc::optional_emplace(ovalLast, tc_move_if_owned(elem));
-						return tc_conditional_prvalue_as_val(bSkip, tc::constant<tc::continue_>(), tc::continue_if_not_break(sink, *ovalLast) /*MAYTHROW*/);
-					});
+					return tc::for_each(tc_move_if_owned(self).base_range(), std::ref(tc::as_lvalue(unique_adaptor_detail::no_adl::unique_sink<
+						tc::range_value_t<decltype(std::declval<Self>().base_range())>, tc::in_arg_opt_t<Equals const&>, tc::decay_t<Sink>
+					>{self.m_equals, tc_move_if_owned(sink)}))); // MAYTHROW
 				}
 			}
 
@@ -164,41 +189,54 @@ namespace tc {
 				return tc::empty(this->base_range());
 			}
 		};
+	}
+	using unique_adaptor_adl::unique_adaptor;
+}
+
+template<typename Rng, typename Equals>
+struct tc_unique_index_range_adaptor_params final : tc_index_range_adaptor_params<
+	/*Derived*/tc::unique_adaptor<Rng, Equals, true>,
+	Rng,
+	/*Flags*/tc::index_range_adaptor_flags::inherit_begin_end | tc::index_range_adaptor_flags::inherit_dereference
+> {
+	using Base = tc::unique_adaptor<Rng, Equals, false>;
+};
+
+namespace tc {
+	namespace unique_adaptor_adl {
 
 		template<typename Rng, typename Equals>
 		struct [[nodiscard]] unique_adaptor<Rng, Equals, true>
-			: tc::index_range_adaptor<
-				unique_adaptor<Rng, Equals, true>,
-				Rng,
-				tc::index_range_adaptor_flags::inherit_begin_end | tc::index_range_adaptor_flags::inherit_dereference,
-				unique_adaptor<Rng, Equals, false>
+			: tc::no_adl::index_range_adaptor<
+				tc_unique_index_range_adaptor_params<Rng, Equals>
 			>
 		{
 		private:
-			using this_type = unique_adaptor;
+			TC_DEFINE_THIS_TYPE;
 			using base_ = typename unique_adaptor::index_range_adaptor;
 		public:
 			using typename base_::tc_index;
-			static constexpr bool c_bHasStashingIndex=tc::has_stashing_index<std::remove_reference_t<Rng>>::value;
-			static constexpr bool c_bPrefersForEach = true;
+			static consteval bool c_bHasStashingIndex() noexcept { return tc::has_stashing_index<std::remove_reference_t<Rng>>::value; }
+			friend auto prefers_for_each_impl(unique_adaptor const&) TC_UNEVALUATED -> tc::constant<true>;
 
 			constexpr unique_adaptor() = default;
 			using base_::base_;
 			
 		private:
-			STATIC_FINAL_MOD(constexpr, increment_index)(tc_index& idx) const& noexcept(noexcept(unique_adaptor_detail::increment_index(this->base_range(), idx, this->m_equals))) -> void {
+			TC_STATIC_FINAL_MOD(constexpr, increment_index)(tc_index& idx) const& noexcept(noexcept(unique_adaptor_detail::increment_index(this->base_range(), idx, this->m_equals))) -> void {
 				_ASSERTE(!this->at_end_index(idx));
 				unique_adaptor_detail::increment_index(this->base_range(), idx, this->m_equals);
 			}
 
-			STATIC_FINAL_MOD(constexpr, decrement_index)(tc_index& idx) const& noexcept(noexcept(unique_adaptor_detail::decrement_index(this->base_range(), idx, this->m_equals))) -> void
-				requires tc::has_decrement_index<std::remove_reference_t<Rng>>
-			{
-				unique_adaptor_detail::decrement_index(this->base_range(), idx, this->m_equals);
-			}
+			TC_STATIC_FINAL_MOD(constexpr, decrement_index)(tc_index& idx) const& return_void_specifier_MAYTHROW(
+				TC_FWD(
+					-> void
+					requires tc::has_decrement_index<std::remove_reference_t<Rng>>
+				),
+				unique_adaptor_detail::decrement_index(this->base_range(), idx, this->m_equals)
+			)
 		};
 	}
-	using unique_adaptor_adl::unique_adaptor;
 
 	template<typename Rng, typename Equals>
 	constexpr auto enable_stable_index_on_move<unique_adaptor<Rng, Equals, true>> = tc::stable_index_on_move<Rng>;
@@ -210,7 +248,7 @@ namespace tc {
 			IndexBase m_idxEnd;
 
 			friend constexpr bool operator==(subrange_range_index const& lhs, subrange_range_index const& rhs) noexcept {
-				return EQUAL_MEMBERS(m_idxBegin);
+				return tc_equal_members(m_idxBegin);
 			}
 		};
 	}
@@ -222,30 +260,26 @@ namespace tc {
 			, protected tc::range_adaptor_base_range<Rng>
 		{
 		private:
-			using this_type = subrange_range_adaptor;
+			TC_DEFINE_THIS_TYPE;
 
 		public:
 			using typename this_type::range_iterator_from_index::tc_index;
-			static constexpr bool c_bHasStashingIndex = false;
+			static consteval bool c_bHasStashingIndex() noexcept { return false; }
 
 			using subrange_range_adaptor::range_adaptor_base_range::range_adaptor_base_range;
 
 		private:
-			STATIC_OVERRIDE_MOD(constexpr, at_end_index)(tc_index const& idx) const& noexcept -> bool {
+			TC_STATIC_OVERRIDE_MOD(TC_DEBUGINLINE constexpr, at_end_index)(tc_index const& idx) const& noexcept -> bool {
 				return tc::at_end_index(this->base_range(),idx.m_idxBegin);
 			}
 
-			STATIC_OVERRIDE_MOD(constexpr, end_index)() const& noexcept -> tc_index requires tc::has_end_index<std::remove_reference_t<Rng>> {
+			TC_STATIC_OVERRIDE_MOD(TC_DEBUGINLINE constexpr, end_index)() const& noexcept -> tc_index requires tc::has_end_index<std::remove_reference_t<Rng>> {
 				auto idxEnd = this->base_end_index();
 				return {idxEnd, idxEnd};
 			}
 
-			STATIC_OVERRIDE_MOD(constexpr, dereference_index)(auto&& idx) const& noexcept -> decltype(auto) { // return_decltype_noexcept confuses MSVC 19.39
-				return tc::slice(this->base_range(), tc_move_if_owned(idx).m_idxBegin, tc_move_if_owned(idx).m_idxEnd);
-			}
-
-			STATIC_OVERRIDE_MOD(constexpr, dereference_index)(auto&& idx) & noexcept -> decltype(auto) { // return_decltype_noexcept confuses MSVC 19.39
-				return tc::slice(this->base_range(), tc_move_if_owned(idx).m_idxBegin, tc_move_if_owned(idx).m_idxEnd);
+			TC_STATIC_OVERRIDE_MOD_FORWARD(constexpr, dereference_index)(TC_EXPLICIT_THIS auto&& self, auto&& idx) noexcept -> decltype(auto) {
+				return tc::slice(tc_move_if_owned(self).base_range(), tc_move_if_owned(idx).m_idxBegin, tc_move_if_owned(idx).m_idxEnd);
 			}
 		};
 	}
@@ -256,11 +290,11 @@ namespace tc {
 		struct partition_range_adaptor : subrange_range_adaptor<Derived, Rng> {
 			using typename partition_range_adaptor::subrange_range_adaptor::tc_index;
 		private:
-			using this_type = partition_range_adaptor;
+			TC_DEFINE_THIS_TYPE;
 		protected:
-			STATIC_VIRTUAL(FindPartitionEnd) // (index_t<Rng>&) -> void
+			TC_STATIC_VIRTUAL(FindPartitionEnd) // (index_t<Rng>&) -> void
 		private:
-			STATIC_OVERRIDE_MOD(constexpr, begin_index)() const& noexcept -> tc_index {
+			TC_STATIC_OVERRIDE_MOD(constexpr, begin_index)() const& noexcept -> tc_index {
 				auto const idxBegin = this->base_begin_index();
 				tc_index idx{idxBegin, idxBegin};
 				if( !tc::at_end_index(this->base_range(), idx.m_idxEnd) ) {
@@ -269,8 +303,8 @@ namespace tc {
 				return idx;
 			}
 
-			STATIC_OVERRIDE_MOD(constexpr, increment_index)(tc_index& idx) const& noexcept -> void {
-				_ASSERT( idx.m_idxBegin != idx.m_idxEnd );
+			TC_STATIC_OVERRIDE_MOD(constexpr, increment_index)(tc_index& idx) const& noexcept -> void {
+				_ASSERTE( idx.m_idxBegin != idx.m_idxEnd );
 				idx.m_idxBegin = idx.m_idxEnd;
 				if( !tc::at_end_index(this->base_range(), idx.m_idxEnd) ) {
 					FindPartitionEnd(idx.m_idxEnd);
@@ -280,14 +314,14 @@ namespace tc {
 			using this_type::subrange_range_adaptor::subrange_range_adaptor;
 
 			template<typename PartitionRange, std::enable_if_t<
-				tc::decayed_derived_from<PartitionRange, partition_range_adaptor>
+				tc::reference_derived_from<PartitionRange, partition_range_adaptor>
 			>* = nullptr> // use terse syntax when Xcode supports https://cplusplus.github.io/CWG/issues/2369.html
 			friend constexpr auto join_impl(PartitionRange&& partrng) return_decltype_allow_xvalue_noexcept(
 				tc_move_if_owned(partrng).base_range()
 			)
 
 			template<typename SubPartitionRange, std::enable_if_t<
-				tc::decayed_derived_from<tc::subrange_arg_t<SubPartitionRange>, partition_range_adaptor>
+				tc::reference_derived_from<tc::subrange_arg_t<SubPartitionRange>, partition_range_adaptor>
 			>* = nullptr>
 			friend constexpr auto join_impl(SubPartitionRange&& subpartrng) return_decltype_noexcept(
 				tc::slice(
@@ -305,19 +339,19 @@ namespace tc {
 		struct [[nodiscard]] unique_range_front_adaptor : partition_range_adaptor<unique_range_front_adaptor<Rng, Equals>, Rng>
 		{
 		private:
-			using this_type = unique_range_front_adaptor;
+			TC_DEFINE_THIS_TYPE;
 			static_assert(tc::decayed<Equals>);
-			Equals m_equals;
+			TC_NO_UNIQUE_ADDRESS Equals m_equals;
 
 		public:
 			template<typename RhsRng, typename RhsEquals>
-			constexpr unique_range_front_adaptor(RhsRng&& rng, RhsEquals&& equals) noexcept
+			TC_DEBUGINLINE constexpr unique_range_front_adaptor(RhsRng&& rng, RhsEquals&& equals) noexcept
 				: this_type::partition_range_adaptor(tc::aggregate_tag, tc_move_if_owned(rng))
 				, m_equals(tc_move_if_owned(equals))
 			{}
 
 		private:
-			STATIC_FINAL_MOD(constexpr, FindPartitionEnd)(tc::index_t<std::remove_reference_t<Rng>>& idx) const& noexcept -> void {
+			TC_STATIC_FINAL_MOD(constexpr, FindPartitionEnd)(tc::index_t<std::remove_reference_t<Rng>>& idx) const& noexcept -> void {
 				auto idxBegin = idx; // Necessary, if tc::has_stashing_index<std::remove_reference_t<Rng>>::value
 				decltype(auto) front = tc::dereference_index(this->base_range(), idxBegin);
 				static_assert( !std::is_rvalue_reference<decltype(front)>::value ); // rvalue reference should be safe, or is it not?
@@ -331,23 +365,23 @@ namespace tc {
 		struct [[nodiscard]] unique_range_adjacent_adaptor : partition_range_adaptor<unique_range_adjacent_adaptor<Rng, Equals>, Rng>
 		{
 		private:
-			using this_type = unique_range_adjacent_adaptor;
+			TC_DEFINE_THIS_TYPE;
 			static_assert(tc::decayed<Equals>);
-			Equals m_equals;
+			TC_NO_UNIQUE_ADDRESS Equals m_equals;
 
 		public:
 			template<typename RhsRng, typename RhsEquals>
-			explicit unique_range_adjacent_adaptor(RhsRng&& rng, RhsEquals&& equals) noexcept
+			TC_DEBUGINLINE explicit constexpr unique_range_adjacent_adaptor(RhsRng&& rng, RhsEquals&& equals) noexcept
 				: this_type::partition_range_adaptor(tc::aggregate_tag, tc_move_if_owned(rng))
 				, m_equals(tc_move_if_owned(equals))
 			{}
 
 		private:
-			STATIC_FINAL_MOD(constexpr, FindPartitionEnd)(tc::index_t<std::remove_reference_t<Rng>>& idx) const& noexcept -> void {
+			TC_STATIC_FINAL_MOD(constexpr, FindPartitionEnd)(tc::index_t<std::remove_reference_t<Rng>>& idx) const& noexcept -> void {
 				unique_adaptor_detail::increment_index(this->base_range(), idx, m_equals);
 			}
 
-			STATIC_FINAL_MOD(
+			TC_STATIC_FINAL_MOD(
 				constexpr,
 				decrement_index
 			)(typename this_type::tc_index& idx) const& noexcept -> void
@@ -368,13 +402,13 @@ namespace tc {
 	constexpr auto enable_stable_index_on_move<unique_range_adjacent_adaptor<Rng, Equals>> = tc::stable_index_on_move<Rng>;
 
 	template<typename Rng, typename Equals = decltype(tc::equal_to)>
-	constexpr auto front_unique_range(Rng&& rng, Equals&& equals = {}) return_ctor_noexcept(
+	TC_DEBUGINLINE constexpr auto front_unique_range(Rng&& rng, Equals&& equals = {}) return_ctor_noexcept(
 		TC_FWD(unique_range_front_adaptor< Rng, tc::decay_t<Equals> >),
 		(tc_move_if_owned(rng), tc_move_if_owned(equals))
 	)
 
 	template<typename Rng, typename Equals = decltype(tc::equal_to)>
-	auto adjacent_unique_range(Rng&& rng, Equals&& equals = {}) return_ctor_noexcept(
+	TC_DEBUGINLINE constexpr auto adjacent_unique_range(Rng&& rng, Equals&& equals = {}) return_ctor_noexcept(
 		TC_FWD(unique_range_adjacent_adaptor< Rng, tc::decay_t<Equals> >),
 		(tc_move_if_owned(rng), tc_move_if_owned(equals))
 	)
@@ -384,7 +418,7 @@ namespace tc {
 		bidirectional tc::adjacent_unique, with tc::adjacent_unique_inplace yielding the same result.
 	*/
 	template<typename Rng, typename Equals = decltype(tc::equal_to)>
-	constexpr auto adjacent_unique(Rng&& rng, Equals&& equals = {}) return_ctor_noexcept(
+	TC_DEBUGINLINE constexpr auto adjacent_unique(Rng&& rng, Equals&& equals = {}) return_ctor_noexcept(
 		TC_FWD(unique_adaptor< Rng, tc::decay_t<Equals> >),
 		(tc_move_if_owned(rng), tc_move_if_owned(equals))
 	)

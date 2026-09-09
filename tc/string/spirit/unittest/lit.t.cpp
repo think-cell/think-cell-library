@@ -7,8 +7,9 @@
 #include "test.hpp"
 #include "../x3.hpp"
 #include <string>
+#include <boost/core/noncopyable.hpp>
 
-UNITTESTDEF(x3_test_lit)
+TC_UNIT_TEST_DEFINE(x3_test_lit)
 {
 	using spirit_test::test_attr;
 	using boost::spirit::x3::lit;

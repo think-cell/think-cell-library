@@ -11,10 +11,11 @@
 
 namespace boost { namespace spirit { namespace x3 { namespace detail
 {
-	template <typename Char, typename Iterator, typename Attribute, typename CaseCompareFunc>
+	template <typename Char, typename Iterator, typename Sentinel, typename Attribute, typename CaseCompareFunc>
+		requires requires(Iterator it, Sentinel end) { *it; it == end; }
 	inline bool string_parse(
 		Char const* str
-	  , Iterator& first, Iterator const& last, Attribute& attr, CaseCompareFunc const& compare) 
+	  , Iterator& first, Sentinel const& last, Attribute& attr, CaseCompareFunc const& compare) 
 	{
 		Iterator i = first;
 		Char ch = *str;
@@ -31,10 +32,11 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		return true;
 	}
 
-	template <typename String, typename Iterator, typename Attribute, typename CaseCompareFunc>
+	template <typename String, typename Iterator, typename Sentinel, typename Attribute, typename CaseCompareFunc>
+		requires requires(Iterator it, Sentinel end) { *it; it == end; }
 	inline bool string_parse(
 		String const& str
-	  , Iterator& first, Iterator const& last, Attribute& attr, CaseCompareFunc const& compare)
+	  , Iterator& first, Sentinel const& last, Attribute& attr, CaseCompareFunc const& compare)
 	{
 		Iterator i = first;
 		auto stri = str.begin();
@@ -48,10 +50,11 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		return true;
 	}
 
-	template <typename Char, typename Iterator, typename Attribute>
+	template <typename Char, typename Iterator, typename Sentinel, typename Attribute>
+		requires requires(Iterator it, Sentinel end) { *it; it == end; }
 	inline bool string_parse(
 		Char const* uc_i, Char const* lc_i
-	  , Iterator& first, Iterator const& last, Attribute& attr)
+	  , Iterator& first, Sentinel const& last, Attribute& attr)
 	{
 		Iterator i = first;
 
@@ -63,10 +66,11 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		return true;
 	}
 
-	template <typename String, typename Iterator, typename Attribute>
+	template <typename String, typename Iterator, typename Sentinel, typename Attribute>
+		requires requires(Iterator it, Sentinel end) { *it; it == end; }
 	inline bool string_parse(
 		String const& ucstr, String const& lcstr
-	  , Iterator& first, Iterator const& last, Attribute& attr)
+	  , Iterator& first, Sentinel const& last, Attribute& attr)
 	{
 		auto uc_i = ucstr.begin();
 		auto const uc_last = ucstr.end();

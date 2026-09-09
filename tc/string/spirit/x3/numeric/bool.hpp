@@ -28,7 +28,7 @@ namespace boost { namespace spirit { namespace x3
 			: policies(policies) {}
 
 		template <typename Iterator, typename Context>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, T& attr) const
 		{
 			x3::skip_over(first, last, context);
@@ -37,7 +37,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 
 		template <typename Iterator, typename Context, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, Attribute& attr_param) const
 		{
 			// this case is called when Attribute is not T
@@ -69,7 +69,7 @@ namespace boost { namespace spirit { namespace x3
 			: policies(policies), n_(n) {}
 
 		template <typename Iterator, typename Context>
-		bool parse_main(Iterator& first, Iterator const& last
+		bool parse_main(Iterator& first, auto const& last
 		  , Context const& context, T& attr) const
 		{
 			x3::skip_over(first, last, context);
@@ -78,14 +78,14 @@ namespace boost { namespace spirit { namespace x3
 		}
 
 		template <typename Iterator, typename Context>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, T& attr) const
 		{
 			return parse_main(first, last, context, attr);
 		}
 
 		template <typename Iterator, typename Context, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, Attribute& attr_param) const
 		{
 			// this case is called when Attribute is not T
@@ -105,51 +105,51 @@ namespace boost { namespace spirit { namespace x3
 	namespace standard
 	{
 		typedef bool_parser<bool, char_encoding::standard> bool_type;
-		constexpr bool_type bool_ = {};
+		inline constexpr bool_type bool_ = {};
 
 		typedef literal_bool_parser<bool, char_encoding::standard> true_type;
-		constexpr true_type true_ = { true };
+		inline constexpr true_type true_ = { true };
 
 		typedef literal_bool_parser<bool, char_encoding::standard> false_type;
-		constexpr false_type false_ = { false };
+		inline constexpr false_type false_ = { false };
 	}
 
 #ifndef BOOST_SPIRIT_NO_STANDARD_WIDE
 	namespace standard_wide
 	{
 		typedef bool_parser<bool, char_encoding::standard_wide> bool_type;
-		constexpr bool_type bool_ = {};
+		inline constexpr bool_type bool_ = {};
 
 		typedef literal_bool_parser<bool, char_encoding::standard_wide> true_type;
-		constexpr true_type true_ = { true };
+		inline constexpr true_type true_ = { true };
 
 		typedef literal_bool_parser<bool, char_encoding::standard_wide> false_type;
-		constexpr false_type false_ = { false };
+		inline constexpr false_type false_ = { false };
 	}
 #endif
 
 	namespace ascii
 	{
 		typedef bool_parser<bool, char_encoding::ascii> bool_type;
-		constexpr bool_type bool_ = {};
+		inline constexpr bool_type bool_ = {};
 
 		typedef literal_bool_parser<bool, char_encoding::ascii> true_type;
-		constexpr true_type true_ = { true };
+		inline constexpr true_type true_ = { true };
 
 		typedef literal_bool_parser<bool, char_encoding::ascii> false_type;
-		constexpr false_type false_ = { false };
+		inline constexpr false_type false_ = { false };
 	}
 
 	namespace iso8859_1
 	{
 		typedef bool_parser<bool, char_encoding::iso8859_1> bool_type;
-		constexpr bool_type bool_ = {};
+		inline constexpr bool_type bool_ = {};
 
 		typedef literal_bool_parser<bool, char_encoding::iso8859_1> true_type;
-		constexpr true_type true_ = { true };
+		inline constexpr true_type true_ = { true };
 
 		typedef literal_bool_parser<bool, char_encoding::iso8859_1> false_type;
-		constexpr false_type false_ = { false };
+		inline constexpr false_type false_ = { false };
 	}
 
 	using standard::bool_;

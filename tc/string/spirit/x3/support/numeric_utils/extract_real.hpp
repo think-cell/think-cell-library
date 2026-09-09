@@ -125,7 +125,7 @@ namespace boost { namespace spirit { namespace x3
 	{
 		template <typename Iterator, typename Attribute>
 		static bool
-		parse(Iterator& first, Iterator const& last, Attribute& attr,
+		parse(Iterator& first, auto const& last, Attribute& attr,
 			RealPolicies const& p)
 		{
 			if (first == last)

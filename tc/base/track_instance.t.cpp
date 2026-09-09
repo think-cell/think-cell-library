@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -10,7 +9,7 @@
 #include "track_instance.h"
 #include "../unittest.h"
 
-UNITTESTDEF(track_instance) {
+TC_UNIT_TEST_DEFINE(track_instance) {
 	struct SUnique : tc::track_unique_instance<SUnique> {};
 	struct SOutermost : tc::track_outermost_instance<SOutermost> {};
 

@@ -22,15 +22,15 @@ namespace boost { namespace spirit { namespace x3
 	{
 		typedef typename Encoding::classify_type char_type;
 
-#define BOOST_SPIRIT_X3_CLASSIFY(name)                                          \
-		template <typename Char>                                                \
-		static bool                                                             \
-		is(name##_tag, Char ch)                                                 \
-		{                                                                       \
-			return Encoding::is##name                                           \
-				BOOST_PREVENT_MACRO_SUBSTITUTION                                \
-					(detail::cast_char<char_type>(ch));                         \
-		}                                                                       \
+#define BOOST_SPIRIT_X3_CLASSIFY(name) \
+		template <typename Char> \
+		static bool \
+		is(name##_tag, Char ch) \
+		{ \
+			return Encoding::is##name \
+				BOOST_PREVENT_MACRO_SUBSTITUTION \
+					(detail::cast_char<char_type>(ch)); \
+		} \
 		/***/
 
 		BOOST_SPIRIT_X3_CLASSIFY(char)
@@ -69,27 +69,27 @@ namespace boost { namespace spirit { namespace x3
 		}
 	};
 
-#define BOOST_SPIRIT_X3_CHAR_CLASS(encoding, name)                                 \
-	typedef char_class<char_encoding::encoding, name##_tag> name##_type;           \
-	constexpr name##_type name = name##_type();                                    \
+#define BOOST_SPIRIT_X3_CHAR_CLASS(encoding, name) \
+	typedef char_class<char_encoding::encoding, name##_tag> name##_type; \
+	constexpr name##_type name = name##_type(); \
 	/***/
 
-#define BOOST_SPIRIT_X3_CHAR_CLASSES(encoding)                                     \
-	namespace encoding                                                             \
-	{                                                                              \
-		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, alnum)                                \
-		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, alpha)                                \
-		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, digit)                                \
-		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, xdigit)                               \
-		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, cntrl)                                \
-		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, graph)                                \
-		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, lower)                                \
-		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, print)                                \
-		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, punct)                                \
-		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, space)                                \
-		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, blank)                                \
-		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, upper)                                \
-	}                                                                              \
+#define BOOST_SPIRIT_X3_CHAR_CLASSES(encoding) \
+	namespace encoding \
+	{ \
+		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, alnum) \
+		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, alpha) \
+		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, digit) \
+		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, xdigit) \
+		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, cntrl) \
+		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, graph) \
+		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, lower) \
+		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, print) \
+		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, punct) \
+		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, space) \
+		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, blank) \
+		BOOST_SPIRIT_X3_CHAR_CLASS(encoding, upper) \
+	} \
 	/***/
 
 	BOOST_SPIRIT_X3_CHAR_CLASSES(standard)

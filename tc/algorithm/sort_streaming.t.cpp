@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -11,10 +10,10 @@
 #include "../string/ascii.h"
 #include "../unittest.h"
 
-UNITTESTDEF( sort_streaming ) {
-	_ASSERTEQUAL( tc::make_str(tc::sort_streaming("5714926380")), "0123456789" );
-	_ASSERTEQUAL( tc::make_str<char>(
-		tc::transform(tc::sort_streaming("5714926380", tc::fn_greater(), tc_fn(tc::isasciidigit)), [](char& ch) noexcept {
+TC_STATIC_UNIT_TEST_DEFINE( sort_streaming ) {
+	_ASSERTEQUAL( tc::make<tc::string>(tc::sort_streaming("5714926380")), "0123456789" );
+	_ASSERTEQUAL( tc::make<tc::string<char>>(
+		tc::transform(tc::sort_streaming("5714926380", tc::fn_greater(), tc_fn(tc::is_ascii_digit)), [](char& ch) noexcept {
 			char chOrig = ch;
 			ch -= 7;
 			return chOrig;

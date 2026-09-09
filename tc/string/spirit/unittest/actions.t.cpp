@@ -8,6 +8,7 @@
 #include "../x3.hpp"
 #include <cstring>
 #include <functional>
+#include <boost/core/noncopyable.hpp>
 
 #ifdef _MSC_VER
 // bogus https://developercommunity.visualstudio.com/t/buggy-warning-c4709/471956
@@ -64,7 +65,7 @@ struct stationary : boost::noncopyable
 };
 
 
-UNITTESTDEF(x3_test_actions)
+TC_UNIT_TEST_DEFINE(x3_test_actions)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;

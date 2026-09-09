@@ -10,7 +10,7 @@
 
 #include "real.hpp"
 
-UNITTESTDEF(x3_test_real1)
+TC_UNIT_TEST_DEFINE(x3_test_real1)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;
@@ -89,16 +89,16 @@ UNITTESTDEF(x3_test_real1)
 
 		_ASSERT(test("nan", udouble));
 		_ASSERT(test_attr("nan", udouble, d)
-				&& std::isnan(d));
+				&& tc::isnan(d));
 		_ASSERT(test("NAN", udouble));
 		_ASSERT(test_attr("NAN", udouble, d)
-				&& std::isnan(d));
+				&& tc::isnan(d));
 		_ASSERT(test("nan(...)", udouble));
 		_ASSERT(test_attr("nan(...)", udouble, d)
-				&& std::isnan(d));
+				&& tc::isnan(d));
 		_ASSERT(test("NAN(...)", udouble));
 		_ASSERT(test_attr("NAN(...)", udouble, d)
-				&& std::isnan(d));
+				&& tc::isnan(d));
 
 		_ASSERT(!test("e3", udouble));
 		_ASSERT(!test_attr("e3", udouble, d));

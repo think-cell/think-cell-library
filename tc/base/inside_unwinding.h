@@ -15,10 +15,8 @@ namespace tc {
 			inside_unwinding& operator=(inside_unwinding const&) & noexcept {
 				return *this;
 			}
-			bool inside_stack_unwinding() const& noexcept {
-				int const nUncaughtExceptions = std::uncaught_exceptions();
-				_ASSERT(m_nUncaughtExceptions<=nUncaughtExceptions);
-				return m_nUncaughtExceptions<nUncaughtExceptions;
+			[[nodiscard]] bool inside_stack_unwinding() const& noexcept {
+				return m_nUncaughtExceptions < VERIFYPRED(std::uncaught_exceptions(), m_nUncaughtExceptions <= _);
 			}
 		private:
 			int const m_nUncaughtExceptions;

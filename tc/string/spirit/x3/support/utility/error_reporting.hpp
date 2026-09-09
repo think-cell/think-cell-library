@@ -100,7 +100,7 @@ namespace boost { namespace spirit { namespace x3
 			else
 				++end;
 		}
-		typedef typename std::iterator_traits<Iterator>::value_type char_type;
+		typedef std::iter_value_t<Iterator> char_type;
 		std::basic_string<char_type> line{start, end};
 		err_out << x3::to_utf8(line) << std::endl;
 	}
@@ -137,7 +137,7 @@ namespace boost { namespace spirit { namespace x3
 	std::size_t error_handler<Iterator>::position(Iterator i) const
 	{
 		std::size_t line { 1 };
-		typename std::iterator_traits<Iterator>::value_type prev { 0 };
+		std::iter_value_t<Iterator> prev { 0 };
 
 		for (Iterator pos = pos_cache.first(); pos != i; ++pos) {
 			auto c = *pos;

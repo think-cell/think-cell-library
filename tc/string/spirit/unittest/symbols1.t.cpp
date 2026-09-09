@@ -20,7 +20,7 @@ private:
 	char str[2];
 };
 
-UNITTESTDEF(x3_test_symbols1)
+TC_UNIT_TEST_DEFINE(x3_test_symbols1)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;

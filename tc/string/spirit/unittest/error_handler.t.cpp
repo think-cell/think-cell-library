@@ -77,7 +77,7 @@ void test_line_break_first(std::string const& line_break) {
 	_ASSERTEQUAL(stream.str(), "In line 2:\nError! Expecting: \"bar\" here:\nfoo  foo\n_____^_\n");
 }
 
-UNITTESTDEF(x3_test_error_handler) {
+TC_UNIT_TEST_DEFINE(x3_test_error_handler) {
 	test("\n");
 	test("\r");
 	test("\r\n");

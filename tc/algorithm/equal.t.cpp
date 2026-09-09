@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -6,103 +5,105 @@
 // Distributed under the Boost Software License, Version 1.0.
 // See accompanying file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt
 
-#include "../base/assert_defs.h"
+#include "append.h"
 #include "../unittest.h"
 
 namespace {
 
 //---- Equal with vector<int> -------------------------------------------------------------------------------------------------
-UNITTESTDEF( equal_vec_int ) {
+TC_STATIC_UNIT_TEST_DEFINE( equal_vec_int ) {
 	tc::vector<int> ve;
 	tc::vector<int> ve_1;
-	TEST_init_hack(tc::vector, int, v123, {1,2,3});
-	TEST_init_hack(tc::vector, int, v123_1, {1,2,3});
-	TEST_init_hack(tc::vector, int, v143, {1,4,3});
-	TEST_init_hack(tc::vector, int, v1234, {1,2,3,4});
+	tc_auto_cref(v123, tc::make<tc::vector>(tc::iota(1, 4)));
+	tc_auto_cref(v123_1, tc::make<tc::vector>(tc::iota(1, 4)));
+	tc_auto_cref(v143, tc::make<tc::vector>(tc::make_array(tc::aggregate_tag, 1, 4, 3)));
+	tc_auto_cref(v1234, tc::make<tc::vector>(tc::iota(1, 5)));
 
-	TEST_RANGE_EQUAL(ve, ve);
-	TEST_RANGE_EQUAL(ve, ve_1);
+	TC_TEST_RANGE_EQUAL(ve, ve);
+	TC_TEST_RANGE_EQUAL(ve, ve_1);
 
-	TEST_RANGE_NOT_EQUAL(ve, v123);
-	TEST_RANGE_NOT_EQUAL(v123, ve);
+	TC_TEST_RANGE_NOT_EQUAL(ve, v123);
+	TC_TEST_RANGE_NOT_EQUAL(v123, ve);
 
-	TEST_RANGE_EQUAL(v123, v123);
-	TEST_RANGE_EQUAL(v123, v123_1);
+	TC_TEST_RANGE_EQUAL(v123, v123);
+	TC_TEST_RANGE_EQUAL(v123, v123_1);
 
-	TEST_RANGE_NOT_EQUAL(v123, v143);
-	TEST_RANGE_NOT_EQUAL(v123, v1234);
-	TEST_RANGE_NOT_EQUAL(v1234, v123);
+	TC_TEST_RANGE_NOT_EQUAL(v123, v143);
+	TC_TEST_RANGE_NOT_EQUAL(v123, v1234);
+	TC_TEST_RANGE_NOT_EQUAL(v1234, v123);
 }
 
-UNITTESTDEF( equal_vec_int_pred ) {
-	TEST_init_hack(tc::vector, int, v123, {1,2,3});
-	TEST_init_hack(tc::vector, int, v234, {2,3,4});
+namespace {
+	constexpr auto OffByOne(int const lhs, int const rhs) noexcept {
+		return (lhs + 1) == rhs; // unsymmetrical to uncover wrong order of argument application to the predicate
+	}
+}
 
-	tc_static_auto_constexpr_lambda(ofByOne) = [](int const lhs, int const rhs) noexcept { return (lhs + 1) == rhs; }; // unsymmetrical to uncover wrong order of argument application to the predicate
+TC_STATIC_UNIT_TEST_DEFINE( equal_vec_int_pred ) {
+	tc_auto_cref(v123, tc::make<tc::vector>(tc::iota(1, 4)));
+	tc_auto_cref(v234, tc::make<tc::vector>(tc::iota(2, 5)));
 
-	_ASSERT(tc::equal(v123, v234, ofByOne));
-	_ASSERT(!tc::equal(v234, v123, ofByOne));
-	_ASSERT(!tc::equal(v123, v123, ofByOne));
+	_ASSERT(tc::equal(v123, v234, OffByOne));
+	_ASSERT(!tc::equal(v234, v123, OffByOne));
+	_ASSERT(!tc::equal(v123, v123, OffByOne));
 
 }
 
 //---- Equal with generators --------------------------------------------------------------------------------------------------
 
-UNITTESTDEF( equal_generator ) {
+TC_STATIC_UNIT_TEST_DEFINE( equal_generator ) {
 	tc::vector<int> ve;
 	tc::vector<int> ve_1;
-	TEST_init_hack(tc::vector, int, v123, {1,2,3});
-	TEST_init_hack(tc::vector, int, v123_1, {1,2,3});
-	TEST_init_hack(tc::vector, int, v143, {1,4,3});
-	TEST_init_hack(tc::vector, int, v1234, {1,2,3,4});
+	tc_auto_cref(v123, tc::make<tc::vector>(tc::iota(1, 4)));
+	tc_auto_cref(v123_1, tc::make<tc::vector>(tc::iota(1, 4)));
+	tc_auto_cref(v143, tc::make<tc::vector>(tc::make_array(tc::aggregate_tag, 1, 4, 3)));
+	tc_auto_cref(v1234, tc::make<tc::vector>(tc::iota(1, 5)));
 
 	auto ge = tc::make_generator_range(ve);
 	auto g123 = tc::make_generator_range(v123);
 	auto g143 = tc::make_generator_range(v143);
 	auto g1234 = tc::make_generator_range(v1234);
 
-	STATIC_ASSERT(tc::range_with_iterators<decltype(ve)>);
-	STATIC_ASSERT(!tc::range_with_iterators<decltype(ge)>);
+	static_assert(tc::range_with_iterators<decltype(ve)>);
+	static_assert(!tc::range_with_iterators<decltype(ge)>);
 
-	TEST_RANGE_EQUAL(ve, ge);
-	TEST_RANGE_EQUAL(ge, ve);
-	//TEST_RANGE_EQUAL(ge, ge); // Fails to compile with proper msg, as it should be.
+	TC_TEST_RANGE_EQUAL(ve, ge);
+	TC_TEST_RANGE_EQUAL(ge, ve);
+	//TC_TEST_RANGE_EQUAL(ge, ge); // Fails to compile with proper msg, as it should be.
 
-	TEST_RANGE_EQUAL(v123, g123);
-	TEST_RANGE_EQUAL(g123, v123);
-	TEST_RANGE_EQUAL(v1234, g1234);
-	TEST_RANGE_EQUAL(g1234, v1234);
+	TC_TEST_RANGE_EQUAL(v123, g123);
+	TC_TEST_RANGE_EQUAL(g123, v123);
+	TC_TEST_RANGE_EQUAL(v1234, g1234);
+	TC_TEST_RANGE_EQUAL(g1234, v1234);
 
-	TEST_RANGE_NOT_EQUAL(v123, g143);
-	TEST_RANGE_NOT_EQUAL(g123, v143);
-	TEST_RANGE_NOT_EQUAL(v123, g1234);
-	TEST_RANGE_NOT_EQUAL(g123, v1234);
-	TEST_RANGE_NOT_EQUAL(v1234, g123);
-	TEST_RANGE_NOT_EQUAL(g1234, v123);
+	TC_TEST_RANGE_NOT_EQUAL(v123, g143);
+	TC_TEST_RANGE_NOT_EQUAL(g123, v143);
+	TC_TEST_RANGE_NOT_EQUAL(v123, g1234);
+	TC_TEST_RANGE_NOT_EQUAL(g123, v1234);
+	TC_TEST_RANGE_NOT_EQUAL(v1234, g123);
+	TC_TEST_RANGE_NOT_EQUAL(g1234, v123);
 
 }
 
-UNITTESTDEF( equal_generator_pred ) {
-	TEST_init_hack(tc::vector, int, v123, {1,2,3});
-	TEST_init_hack(tc::vector, int, v234, {2,3,4});
+TC_STATIC_UNIT_TEST_DEFINE( equal_generator_pred ) {
+	tc_auto_cref(v123, tc::make<tc::vector>(tc::iota(1, 4)));
+	tc_auto_cref(v234, tc::make<tc::vector>(tc::iota(2, 5)));
 
 	auto g123 = tc::make_generator_range(v123);
 	auto g234 = tc::make_generator_range(v234);
 
-	tc_static_auto_constexpr_lambda(ofByOne) = [](int const lhs, int const rhs) noexcept { return (lhs + 1) == rhs; };  // unsymmetrical to uncover wrong order of argument application to the predicate
+	//_ASSERT(tc::equal(g123, g234, OffByOne)); // Fails to compile with proper msg, as it should be.
 
-	//_ASSERT(tc::equal(g123, g234, ofByOne)); // Fails to compile with proper msg, as it should be.
+	_ASSERT(tc::equal(v123, g234, OffByOne));
+	_ASSERT(!tc::equal(v234, g123, OffByOne));
+	_ASSERT(!tc::equal(v123, g123, OffByOne));
 
-	_ASSERT(tc::equal(v123, g234, ofByOne));
-	_ASSERT(!tc::equal(v234, g123, ofByOne));
-	_ASSERT(!tc::equal(v123, g123, ofByOne));
-
-	_ASSERT(tc::equal(g123, v234, ofByOne));
-	_ASSERT(!tc::equal(g234, v123, ofByOne));
-	_ASSERT(!tc::equal(g123, v123, ofByOne));
+	_ASSERT(tc::equal(g123, v234, OffByOne));
+	_ASSERT(!tc::equal(g234, v123, OffByOne));
+	_ASSERT(!tc::equal(g123, v123, OffByOne));
 }
 
-UNITTESTDEF( variadic_assign_better ) {
+TC_STATIC_UNIT_TEST_DEFINE( variadic_assign_better ) {
 	int nVar = 5;
 	bool b=tc::assign_better(tc::fn_less(), nVar, 6, 5, 9);
 	_ASSERT(!b);
@@ -126,12 +127,21 @@ namespace no_adl {
 	template<typename Better, typename... T>
 	using has_assign_better = has_assign_better_impl<Better, boost::mp11::mp_list<T...>>;
 }
-#ifndef __EMSCRIPTEN__
+
+#ifndef TC_PRIVATE
 static_assert(!no_adl::has_assign_better<tc::fn_less, std::atomic<int>, int>::value);
 static_assert(!no_adl::has_assign_better<tc::fn_less, std::atomic<int>, int, int>::value);
 static_assert(no_adl::has_assign_better<tc::fn_less, std::atomic<int>&, int>::value);
 static_assert(no_adl::has_assign_better<tc::fn_less, std::atomic<int>&, int, int>::value);
 #endif
+static_assert(!no_adl::has_assign_better<tc::fn_less, tc::atomic<int, std::memory_order_relaxed>, int>::value);
+static_assert(!no_adl::has_assign_better<tc::fn_less, tc::atomic<int, std::memory_order_relaxed>, int, int>::value);
+static_assert(no_adl::has_assign_better<tc::fn_less, tc::atomic<int, std::memory_order_relaxed>&, int>::value);
+static_assert(no_adl::has_assign_better<tc::fn_less, tc::atomic<int, std::memory_order_relaxed>&, int, int>::value);
 static_assert(no_adl::has_assign_better<tc::fn_less, int&, int>::value);
 static_assert(no_adl::has_assign_better<tc::fn_less, int&, int, int>::value);
+}
+
+TC_STATIC_UNIT_TEST_DEFINE(starts_with_return_drop_c_string) {
+	_ASSERT(tc::starts_with<tc::return_drop>(tc::as_c_str("01"), "0"));
 }

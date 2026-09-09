@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -14,17 +13,17 @@
 namespace {
 
 struct empty_generator { 
-  template<typename Func> tc::break_or_continue operator()(Func) const { return tc::continue_; }
+	template<typename Func> constexpr tc::break_or_continue operator()(Func) const { return tc::continue_; }
 };
 
 struct non_empty_generator { 
-  template<typename Func> tc::break_or_continue operator()(Func func) const { return tc::continue_if_not_break(func, 1); }
+	template<typename Func> constexpr tc::break_or_continue operator()(Func func) const { return tc::yield(func, 1); }
 };
 
-UNITTESTDEF( empty_range ) {
+TC_STATIC_UNIT_TEST_DEFINE( empty_range ) {
 	{ // test container with empty() method
 		tc::vector<int> vec;
-		static_assert( has_mem_fn_empty<decltype(vec)> );
+		static_assert( tc::has_mem_fn_empty<decltype(vec)> );
 		_ASSERT( tc::empty(vec) );
 		_ASSERT( tc::empty(vec) );
 
@@ -33,11 +32,11 @@ UNITTESTDEF( empty_range ) {
 		_ASSERT( !tc::empty(vec) );
 	}
 	{ // test iterator range
-		static_assert( !has_mem_fn_empty<tc::decay_t<decltype("")> > );
+		static_assert( !tc::has_mem_fn_empty<tc::decay_t<decltype("")> > );
 		static_assert( tc::range_with_iterators<decltype("")> );
 		_ASSERT( tc::empty("") );
 
-		static_assert( !has_mem_fn_empty<tc::decay_t<decltype("x")> > );
+		static_assert( !tc::has_mem_fn_empty<tc::decay_t<decltype("x")> > );
 		static_assert( tc::range_with_iterators<decltype("x")> );
 		_ASSERT( !tc::empty("x") );
 	}

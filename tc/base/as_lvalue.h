@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -8,9 +7,11 @@
 
 #pragma once
 
+#include "fundamental.h"
+
 namespace tc {
 	template <typename T>
-	[[nodiscard]] constexpr T& as_lvalue(T&& t) noexcept {
+	[[nodiscard]] TC_DEBUGINLINE constexpr T& as_lvalue(T&& t) noexcept {
 		return static_cast<T&>(t); // required as soon as "P2266R3: Simpler implicit move" is implemented
 	}
 }

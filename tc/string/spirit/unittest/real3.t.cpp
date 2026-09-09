@@ -9,7 +9,7 @@
 
 #include "real.hpp"
 
-UNITTESTDEF(x3_test_real3)
+TC_UNIT_TEST_DEFINE(x3_test_real3)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;

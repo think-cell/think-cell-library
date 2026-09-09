@@ -19,7 +19,7 @@ namespace boost { namespace spirit { namespace x3
 	inline bool
 	parse_main(
 		Iterator& first
-	  , Iterator last
+	  , auto last
 	  , Parser const& p
 	  , Attribute& attr)
 	{
@@ -39,7 +39,7 @@ namespace boost { namespace spirit { namespace x3
 	inline bool
 	parse(
 		Iterator& first
-	  , Iterator last
+	  , auto last
 	  , Parser const& p
 	  , Attribute& attr)
 	{
@@ -51,7 +51,7 @@ namespace boost { namespace spirit { namespace x3
 	inline bool
 	parse(
 		Iterator const& first_
-	  , Iterator last
+	  , auto last
 	  , Parser const& p
 	  , Attribute& attr)
 	{
@@ -64,7 +64,7 @@ namespace boost { namespace spirit { namespace x3
 	inline bool
 	parse(
 		Iterator& first
-	  , Iterator last
+	  , auto last
 	  , Parser const& p)
 	{
 		return parse_main(first, last, p, unused);
@@ -75,7 +75,7 @@ namespace boost { namespace spirit { namespace x3
 	inline bool
 	parse(
 		Iterator const& first_
-	  , Iterator last
+	  , auto last
 	  , Parser const& p)
 	{
 		Iterator first = first_;
@@ -94,7 +94,7 @@ namespace boost { namespace spirit { namespace x3
 	inline bool
 	phrase_parse_main(
 		Iterator& first
-	  , Iterator last
+	  , auto last
 	  , Parser const& p
 	  , Skipper const& s
 	  , Attribute& attr
@@ -107,7 +107,7 @@ namespace boost { namespace spirit { namespace x3
 		BOOST_CONCEPT_ASSERT((boost_concepts::ReadableIteratorConcept<Iterator>));
 		BOOST_CONCEPT_ASSERT((boost_concepts::ForwardTraversalConcept<Iterator>));
 
-		static_assert(!std::is_same<Skipper, unused_type>::value,
+		static_assert(!std::same_as<Skipper, unused_type>,
 			"Error! Skipper cannot be unused_type.");
 
 		auto skipper_ctx = make_context<skipper_tag>(s);
@@ -123,7 +123,7 @@ namespace boost { namespace spirit { namespace x3
 	inline bool
 	phrase_parse(
 		Iterator& first
-	  , Iterator last
+	  , auto last
 	  , Parser const& p
 	  , Skipper const& s
 	  , Attribute& attr
@@ -137,7 +137,7 @@ namespace boost { namespace spirit { namespace x3
 	inline bool
 	phrase_parse(
 		Iterator const& first_
-	  , Iterator last
+	  , auto last
 	  , Parser const& p
 	  , Skipper const& s
 	  , Attribute& attr
@@ -152,7 +152,7 @@ namespace boost { namespace spirit { namespace x3
 	inline bool
 	phrase_parse(
 		Iterator& first
-	  , Iterator last
+	  , auto last
 	  , Parser const& p
 	  , Skipper const& s
 	  , skip_flag post_skip = skip_flag::post_skip)
@@ -165,7 +165,7 @@ namespace boost { namespace spirit { namespace x3
 	inline bool
 	phrase_parse(
 		Iterator const& first_
-	  , Iterator last
+	  , auto last
 	  , Parser const& p
 	  , Skipper const& s
 	  , skip_flag post_skip = skip_flag::post_skip)

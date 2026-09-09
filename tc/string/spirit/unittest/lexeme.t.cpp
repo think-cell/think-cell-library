@@ -9,7 +9,7 @@
 
 #include <iostream>
 
-UNITTESTDEF(x3_test_lexeme)
+TC_UNIT_TEST_DEFINE(x3_test_lexeme)
 {
 	using spirit_test::test;
 	using boost::spirit::x3::ascii::space;

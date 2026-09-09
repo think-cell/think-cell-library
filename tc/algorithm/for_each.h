@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -15,6 +14,7 @@
 #include "../range/meta.h"
 #include "../tuple.h"
 #include "../base/modified.h"
+#include "../next.h"
 
 #include "break_or_continue.h"
 
@@ -42,7 +42,7 @@ namespace tc {
 		template<typename... T>
 		struct common_type_break_or_continue<tc::break_or_continue, T...> {
 			using type = std::conditional_t<
-				std::is_same<tc::constant<tc::break_>, typename common_type_break_or_continue<T...>::type>::value,
+				std::same_as<tc::constant<tc::break_>, typename common_type_break_or_continue<T...>::type>,
 				tc::constant<tc::break_>,
 				tc::break_or_continue
 			>;
@@ -54,7 +54,7 @@ namespace tc {
 	template<typename Sink, typename Rng>
 	concept has_mem_fn_chunk = requires { std::declval<Sink>().chunk(std::declval<Rng>()); };
 
-	DEFINE_MEM_FN(chunk);
+	TC_DEFINE_MEM_FN(chunk);
 
 	namespace void_generator_type_check_no_adl {
 		template<typename BreakOrContinue, tc::break_or_continue>
@@ -63,8 +63,7 @@ namespace tc {
 		template<typename BreakOrContinue>
 		struct check_sink_result<BreakOrContinue, tc::continue_> {
 			static_assert(
-				!std::is_same<BreakOrContinue, tc::break_or_continue>::value &&
-				!std::is_same<BreakOrContinue, tc::constant<tc::break_>>::value,
+				!tc::either_of<BreakOrContinue, tc::break_or_continue, tc::constant<tc::break_>>,
 				"Functor may return break_, but range does not support it."
 			);
 		};
@@ -72,7 +71,7 @@ namespace tc {
 		template<typename BreakOrContinue>
 		struct check_sink_result<BreakOrContinue, tc::break_> {
 			static_assert(
-				std::is_same<BreakOrContinue, tc::constant<tc::break_>>::value,
+				std::same_as<BreakOrContinue, tc::constant<tc::break_>>,
 				"Functor does not always break, but range does (broken range implementation)."
 			);
 		};
@@ -83,7 +82,7 @@ namespace tc {
 			using guaranteed_break_or_continue = tc::constant<boc>;
 
 			template<typename... Args, typename R = decltype(std::declval<Sink const&>()(std::declval<Args>()...))>
-			constexpr tc::constant<boc> operator()(Args&&... args) const& noexcept(noexcept(
+			TC_DEBUGINLINE constexpr tc::constant<boc> operator()(Args&&... args) const& noexcept(noexcept(
 				tc::base_cast<Sink>(*this)(std::declval<Args&&>()...)
 			)) {
 				check_sink_result<R, boc>();
@@ -92,7 +91,7 @@ namespace tc {
 			}
 
 			template<typename Rng> requires tc::has_mem_fn_chunk<Sink const&, Rng>
-			constexpr tc::constant<boc> chunk(Rng&& rng) const& noexcept(noexcept(
+			TC_DEBUGINLINE constexpr tc::constant<boc> chunk(Rng&& rng) const& noexcept(noexcept(
 				tc::base_cast<Sink>(*this).chunk(tc_move_if_owned(rng))
 			)) {
 				check_sink_result<decltype(tc::base_cast<Sink>(*this).chunk(tc_move_if_owned(rng))), boc>();
@@ -115,15 +114,14 @@ namespace tc {
 	using guaranteed_break_or_continue_t = typename void_generator_type_check_no_adl::guaranteed_break_or_continue<Sink>::type;
 
 	template<typename BreakOrContinue, typename Sink>
-		requires std::is_same<BreakOrContinue, tc::break_or_continue>::value
-			|| std::is_same<BreakOrContinue, tc::guaranteed_break_or_continue_t<Sink>>::value
-	constexpr decltype(auto) verify_sink_result(Sink&& sink) noexcept {
+		requires tc::either_of<BreakOrContinue, tc::break_or_continue, tc::guaranteed_break_or_continue_t<Sink>>
+	TC_DEBUGINLINE constexpr decltype(auto) verify_sink_result(Sink&& sink) noexcept {
 		return tc_move_if_owned(sink);
 	}
 
 	template<typename BreakOrContinue, typename Sink>
-	constexpr void_generator_type_check_no_adl::verify_sink_result_impl<BreakOrContinue::value, tc::decay_t<Sink>> verify_sink_result(Sink&& sink) noexcept {
-		static_assert( std::is_same<guaranteed_break_or_continue_t<Sink>, tc::break_or_continue>::value, "Mismatch between range and sink result types (broken range implementation)." );
+	TC_DEBUGINLINE constexpr void_generator_type_check_no_adl::verify_sink_result_impl<BreakOrContinue::value, tc::decay_t<Sink>> verify_sink_result(Sink&& sink) noexcept {
+		static_assert( std::same_as<guaranteed_break_or_continue_t<Sink>, tc::break_or_continue>, "Mismatch between range and sink result types (broken range implementation)." );
 		return {tc_move_if_owned(sink)};
 	}
 
@@ -131,7 +129,7 @@ namespace tc {
 	// for_each
 
 	namespace for_each_adl {
-		DEFINE_ADL_TAG_TYPE(adl_tag)
+		TC_DEFINE_ADL_TAG_TYPE(adl_tag)
 	}
 	template<typename> \
 	void for_each_impl() noexcept; /*TODO c++20: workaround for c++17*/
@@ -150,44 +148,34 @@ namespace tc {
 		template<typename BreakOrContinue>
 		using make_break_or_continue_t = typename no_adl::make_break_or_continue<BreakOrContinue>::type;
 
-		namespace no_adl {
-			template<typename Rng, typename Sink, int nPriority = 0>
-			struct select_overload : select_overload<Rng, Sink, nPriority + 1> {};
-
-#pragma push_macro("SELECT_OVERLOAD_IF")
-#define SELECT_OVERLOAD_IF(priority, eoverload, requires_clause) \
-			template<typename Rng, typename Sink> requires_clause \
-			struct select_overload<Rng, Sink, priority> : tc::constant<eoverload> {};
-
-			SELECT_OVERLOAD_IF(0, eoverloadCHUNK, TC_FWD(requires tc::has_mem_fn_chunk<tc::decay_t<Sink> const&, Rng>))
-			SELECT_OVERLOAD_IF(1, eoverloadADL, TC_FWD(requires requires { for_each_impl(std::declval<Rng>(), std::declval<Sink>()); }))
-			SELECT_OVERLOAD_IF(1, eoverloadINVOKERNG, TC_FWD(requires requires { typename make_break_or_continue_t<decltype(std::declval<Rng>()(std::declval<Sink>()))>; }))
-			SELECT_OVERLOAD_IF(2, eoverloadADLTAG, TC_FWD(requires requires { for_each_impl(for_each_adl::adl_tag, std::declval<Rng>(), std::declval<Sink>()); }))
-			SELECT_OVERLOAD_IF(2, eoverloadINDEX, requires tc::has_index<std::remove_reference_t<Rng>>)
-			SELECT_OVERLOAD_IF(3, eoverloadITERATOR, requires tc::range_with_iterators<Rng>)
-			SELECT_OVERLOAD_IF(4, eoverloadNONE, /*none*/)
-#pragma pop_macro("SELECT_OVERLOAD_IF")
-		}
-		using no_adl::select_overload;
+		TC_SELECT_OVERLOAD(((typename)(Rng))((typename)(Sink)),
+			((0, eoverloadCHUNK, tc::has_mem_fn_chunk<tc::decay_t<Sink> const&, Rng>))
+			((1, eoverloadADL, requires { for_each_impl(std::declval<Rng>(), std::declval<Sink>()); }))
+			((1, eoverloadINVOKERNG, requires { typename make_break_or_continue_t<decltype(std::declval<Rng>()(std::declval<Sink>()))>; }))
+			((2, eoverloadADLTAG, requires { for_each_impl(for_each_adl::adl_tag, std::declval<Rng>(), std::declval<Sink>()); }))
+			((2, eoverloadINDEX, tc::has_index<std::remove_reference_t<Rng>> && (!tc::prefers_for_each<Rng>)))
+			((3, eoverloadITERATOR, tc::range_with_iterators<Rng> && (!tc::prefers_for_each<Rng>)))
+			((4, eoverloadNONE))
+		)
 	}
 
 	template<typename Rng, typename Sink> requires (for_each_detail::eoverloadCHUNK == for_each_detail::select_overload<Rng, Sink>::value)
 	constexpr auto for_each(Rng&& rng, Sink&& sink) return_MAYTHROW(
-		tc_internal_continue_if_not_break(/*do we really need that copy?*/tc::as_const(tc::as_lvalue(tc::decay_copy(sink))).chunk(tc_move_if_owned(rng)))
+		tc_internal_continue_if_not_break(tc::as_const(tc::as_lvalue(tc::decay_copy(tc_move_if_owned(sink)))).chunk(tc_move_if_owned(rng)))
 	)
 
 	template<typename Rng, typename Sink> requires (for_each_detail::eoverloadADL == for_each_detail::select_overload<Rng, Sink>::value)
-	constexpr auto for_each(Rng&& rng, Sink&& sink) return_MAYTHROW(
+	TC_DEBUGINLINE constexpr auto for_each(Rng&& rng, Sink&& sink) return_MAYTHROW(
 		for_each_impl(tc_move_if_owned(rng), tc_move_if_owned(sink))
 	)
 
 	template<typename Rng, typename Sink> requires (for_each_detail::eoverloadADLTAG == for_each_detail::select_overload<Rng, Sink>::value)
-	constexpr auto for_each(Rng&& rng, Sink&& sink) return_MAYTHROW(
+	TC_DEBUGINLINE constexpr auto for_each(Rng&& rng, Sink&& sink) return_MAYTHROW(
 		for_each_impl(for_each_adl::adl_tag, tc_move_if_owned(rng), tc_move_if_owned(sink))
 	)
 
 	template<typename Rng, typename Sink> requires (for_each_detail::eoverloadINVOKERNG == for_each_detail::select_overload<Rng, Sink>::value)
-	constexpr auto for_each(Rng&& rng, Sink&& sink) return_MAYTHROW(
+	TC_DEBUGINLINE constexpr auto for_each(Rng&& rng, Sink&& sink) return_MAYTHROW(
 		tc_internal_continue_if_not_break(tc_move_if_owned(rng)(tc::verify_sink_result<for_each_detail::make_break_or_continue_t<decltype(std::declval<Rng>()(std::declval<Sink>()))>>(tc_move_if_owned(sink))))
 	)
 
@@ -195,32 +183,30 @@ namespace tc {
 	constexpr auto for_each(Rng&& rng, Sink&& sink_) noexcept(
 		noexcept(rng.at_end_index(tc::as_lvalue(tc::decay_copy(rng.begin_index())))) &&
 		noexcept(rng.increment_index(tc::as_lvalue(rng.begin_index()))) &&
-		noexcept(tc::continue_if_not_break(std::declval<tc::decay_t<Sink> const&>(), rng.dereference_index(tc::as_lvalue(rng.begin_index()))))
-	) -> tc::common_type_t<decltype(tc::continue_if_not_break(std::declval<tc::decay_t<Sink> const&>(), rng.dereference_index(tc::as_lvalue(rng.begin_index())))), tc::constant<tc::continue_>> {
-		tc::decay_t<Sink> const sink = sink_; // do we really need that copy?
+		noexcept(tc::yield(std::declval<tc::decay_t<Sink> const&>(), rng.dereference_index(tc::as_lvalue(rng.begin_index()))))
+	) -> tc::common_type_t<decltype(tc::yield(std::declval<tc::decay_t<Sink> const&>(), rng.dereference_index(tc::as_lvalue(rng.begin_index())))), tc::constant<tc::continue_>> {
+		tc::decay_t<Sink> const sink = tc_move_if_owned(sink_);
 		for (auto i = rng.begin_index(); !rng.at_end_index(i); rng.increment_index(i)) {
-			tc_return_if_break(tc::continue_if_not_break(sink, rng.dereference_index(i)))
+			tc_return_if_break(tc::yield(sink, rng.dereference_index(i)))
 		}
 		return tc::constant<tc::continue_>();
 	}
 
 	template<typename Rng, typename Sink, /*not requires because of CWG issue 2369*/std::enable_if_t<for_each_detail::eoverloadITERATOR == for_each_detail::select_overload<Rng, Sink>::value>* = nullptr>
 	constexpr auto for_each(Rng&& rng, Sink&& sink_) noexcept(
-		noexcept(tc::end(rng)) && 
-		noexcept(++tc::as_lvalue(tc::begin(rng))) && 
-		noexcept(tc::continue_if_not_break(std::declval<tc::decay_t<Sink> const&>(), *tc::as_lvalue(tc::begin(rng))))
-	) -> tc::common_type_t<decltype(tc::continue_if_not_break(std::declval<tc::decay_t<Sink> const&>(), *tc::as_lvalue(tc::begin(rng)))), tc::constant<tc::continue_>> {
-		tc::decay_t<Sink> const sink = sink_; // do we really need that copy?
+		tc::nothrow_traversable<Rng> && tc::nothrow_dereferenceable<tc::iterator_t<Rng>&> && noexcept(tc::yield(std::declval<tc::decay_t<Sink> const&>(), tc_ignore_noexcept(*std::declval<tc::iterator_t<Rng>&>())))
+	) -> tc::common_type_t<decltype(tc::yield(std::declval<tc::decay_t<Sink> const&>(), *tc::as_lvalue(tc::begin(rng)))), tc::constant<tc::continue_>> {
+		tc::decay_t<Sink> const sink = tc_move_if_owned(sink_);
 		auto const itEnd = tc::end(rng);
 		for(auto it = tc::begin(rng); it!= itEnd; ++it) {
-			tc_return_if_break(tc::continue_if_not_break(sink, *it))
+			tc_return_if_break(tc::yield(sink, *it))
 		}
 		return tc::constant<tc::continue_>();
 	}
 
 	namespace for_each_detail {
 		template<typename T>
-		constexpr auto type_value = std::type_identity<T>{};
+		auto constexpr type_value = std::type_identity<T>{};
 
 		template<auto Value>
 		constexpr auto type_value<tc::constant<Value>> = tc::constant<Value>{};
@@ -230,101 +216,79 @@ namespace tc {
 		template<typename ... T>
 		constexpr auto type_value<boost::mp11::mp_list<T...>> = tc::make_tuple(type_value<T>...);
 
-		template<typename... T, typename Sink, typename R = typename tc::common_type_break_or_continue_t<decltype(tc::continue_if_not_break(std::declval<Sink>(), type_value<T>))...>>
-		constexpr R for_each_parameter_pack(boost::mp11::mp_list<T...>, Sink const sink) noexcept((noexcept(tc::continue_if_not_break(sink, type_value<T>)) && ...)) {
-			if constexpr (std::is_same<tc::constant<tc::continue_>, R>::value) {
+		template<typename... T, typename Sink, typename R = typename tc::common_type_break_or_continue_t<decltype(tc::yield(std::declval<Sink>(), type_value<T>))...>>
+		TC_DEBUGINLINE constexpr R for_each_parameter_pack(boost::mp11::mp_list<T...>, Sink const sink) noexcept((noexcept(tc::yield(sink, type_value<T>)) && ...)) {
+			if constexpr (std::same_as<tc::constant<tc::continue_>, R>) {
 				(tc_invoke(sink, type_value<T>), ...);
 				return tc::constant<tc::continue_>();
 			} else {
 				auto const boc = tc::continue_if(((tc::continue_ == tc_internal_continue_if_not_break(tc_invoke(sink, type_value<T>))) && ...));
 
-				if constexpr (std::is_same<tc::constant<tc::break_>, R>::value) {
+				if constexpr (std::same_as<tc::constant<tc::break_>, R>) {
 					return tc::constant<tc::break_>();
 				} else {
 					return boc;
 				}
 			}
 		}
-
-		namespace no_adl {
-			template<typename Tuple, typename Sink>
-			struct tuple_index_sink final {
-				Tuple&& m_tuple;
-				Sink m_sink;
-				template<std::size_t I>
-				constexpr auto operator()(tc::constant<I>) const& return_decltype_MAYTHROW(
-					tc_invoke(m_sink, tc::get<I>(tc_move_if_owned(m_tuple)))
-				)
-			};
-		}
-		using no_adl::tuple_index_sink;
 	}
 
 	namespace for_each_adl {
 		template<typename TIndex, TIndex... Is, typename Sink>
-		constexpr auto for_each_impl(adl_tag_t, std::integer_sequence<TIndex, Is...>, Sink&& sink) return_decltype_MAYTHROW(
+		TC_DEBUGINLINE constexpr auto for_each_impl(adl_tag_t, std::integer_sequence<TIndex, Is...>, Sink&& sink) return_decltype_MAYTHROW(
 			for_each_detail::for_each_parameter_pack(boost::mp11::mp_list<tc::constant<Is>...>(), tc_move_if_owned(sink))
 		)
 
 		template<typename... Ts, typename Sink>
-		constexpr auto for_each_impl(adl_tag_t, boost::mp11::mp_list<Ts...>, Sink&& sink) return_decltype_MAYTHROW(
+		TC_DEBUGINLINE constexpr auto for_each_impl(adl_tag_t, boost::mp11::mp_list<Ts...>, Sink&& sink) return_decltype_MAYTHROW(
 			for_each_detail::for_each_parameter_pack(boost::mp11::mp_list<Ts...>(), tc_move_if_owned(sink))
 		)
 
-		template<tc::tuple_like Tuple, typename Sink,
-			typename IndexList = tc::mp_integer_list<std::make_index_sequence<std::tuple_size<std::remove_reference_t<Tuple>>::value>>
-			TC_REQUIRES_CWG2369_WORKAROUND(!tc::range_with_iterators<Tuple>)
-		constexpr auto for_each_impl(adl_tag_t, Tuple&& tuple, Sink&& sink) return_decltype_MAYTHROW(
-			for_each_detail::for_each_parameter_pack(IndexList(), for_each_detail::tuple_index_sink<Tuple, tc::decay_t<Sink>>{tc_move_if_owned(tuple), tc_move_if_owned(sink)})
-		)
-
-		template<typename Rng, typename Sink, /*not requires because of CWG issue 2369*/std::enable_if_t<!std::is_reference<Rng>::value>* = nullptr>
+		template<typename Rng, typename Sink TC_REQUIRES_CWG2369_WORKAROUND(tc::extractable_range<Rng>)
 		constexpr auto for_each_impl(adl_tag_t, Rng&& rng, Sink&& sink_) noexcept(
-			noexcept(tc::end(rng)) &&
-			noexcept(++tc::as_lvalue(tc::begin(rng))) &&
-			noexcept(tc::continue_if_not_break(std::declval<tc::decay_t<Sink> const&>(), tc_move_always(rng.extract(tc::begin(rng)).value())))
-		) -> tc::common_type_t<decltype(tc::continue_if_not_break(std::declval<tc::decay_t<Sink> const&>(), tc_move_always(rng.extract(tc::begin(rng)).value()))), tc::constant<tc::continue_>> {
-			tc::decay_t<Sink> const sink = sink_; // do we really need that copy?
+			tc::nothrow_traversable<Rng> &&
+			noexcept(tc::yield(std::declval<tc::decay_t<Sink> const&>(), tc_move_always(tc_ignore_noexcept(rng.extract(tc::begin(rng)).value())))) // rng.extract(it) never throws but noexcept specifier is missing
+		) -> tc::common_type_t<decltype(tc::yield(std::declval<tc::decay_t<Sink> const&>(), tc_move_always(rng.extract(tc::begin(rng)).value()))), tc::constant<tc::continue_>> {
+			tc::decay_t<Sink> const sink = tc_move_if_owned(sink_);
 
 			auto it = tc::begin(rng);
 			auto const itEnd = tc::end(rng);
 			while (it != itEnd) {
-				auto itNext = tc_modified(it, ++_);
-				tc_return_if_break(tc::continue_if_not_break(sink, tc_move_always(rng.extract(it).value())))
+				auto itNext = tc::next(it);
+				tc_return_if_break(tc::yield(sink, tc_move_always(rng.extract(it).value())))
 				it = itNext;
 			}
 			return tc::constant<tc::continue_>();
 		}
 	}
 
-	namespace range_output_tuple_impl::no_adl {
-		struct fn_range_output final {
-			template<typename... Ts> boost::mp11::mp_unique<boost::mp11::mp_list<Ts...>> operator()(Ts&&...) const& {
-				return {}; // unevaluated, not declaration only because of return_invoke workaround
-			}
-		};
-	}
-
 	namespace range_output_t_adl {
 		template<typename... Ts>
-		auto range_output_t_impl(adl_tag_t, boost::mp11::mp_list<Ts...>)
-			-> boost::mp11::mp_unique<boost::mp11::mp_list<std::remove_const_t<decltype(for_each_detail::type_value<Ts>)>...>>; // declaration only
+		auto range_output_t_impl(adl_tag_t, boost::mp11::mp_list<Ts...>) TC_UNEVALUATED
+			-> boost::mp11::mp_unique<boost::mp11::mp_list<std::remove_const_t<decltype(for_each_detail::type_value<Ts>)>...>>;
 
-		template<tc::tuple_like Tuple TC_REQUIRES_CWG2369_WORKAROUND(!tc::range_with_iterators<Tuple>)
-		auto range_output_t_impl(adl_tag_t, Tuple&& tpl)
-			-> decltype(tc_apply(range_output_tuple_impl::no_adl::fn_range_output(), std::declval<Tuple>())); // declaration only
+		template<typename Rng TC_REQUIRES_CWG2369_WORKAROUND(tc::extractable_range<Rng>)
+		auto range_output_t_impl(adl_tag_t, Rng&& rng) TC_UNEVALUATED
+			-> boost::mp11::mp_list<std::remove_reference_t<decltype(rng.extract(tc::begin(rng)).value())>>;
+	}
+
+	namespace prefers_for_each_adl {
+		auto prefers_for_each_impl(adl_tag_t, tc::extractable_range auto&&) TC_UNEVALUATED -> tc::constant<true>;
 	}
 	
 	namespace make_lazy_adl {
 		template<typename Lazy, typename Sink,
 			std::enable_if_t<tc::instance<std::remove_reference_t<Lazy>, tc::make_lazy>>* = nullptr
 		>
-		constexpr auto for_each_impl(Lazy&& lazy, Sink&& sink) return_decltype_MAYTHROW(
+		TC_DEBUGINLINE constexpr auto for_each_impl(Lazy&& lazy, Sink&& sink) return_decltype_MAYTHROW(
 			tc::for_each(tc_move_if_owned(lazy)(),tc_move_if_owned(sink))
 		)
 	}
 
 	TC_HAS_EXPR(for_each, (Rng)(Sink), tc::for_each(std::declval<Rng>(), std::declval<Sink>()))
+
+	template <typename Rng>
+	concept for_each_range = requires (Rng rng) { tc::for_each(rng, [](auto const&) noexcept {}); };
 }
 
 #define TC_RETURN_BREAK_OR_CONTINUE_SEQUENCE_TYPE(state, _, elem) \
@@ -335,15 +299,16 @@ namespace tc {
 		elem \
 	)
 
-#define tc_return_break_or_continue_impl(exprseq) \
+#define tc_return_continue_if_not_constant_break(type) \
+	static_assert(tc::decayed<type>); \
+	if constexpr(!std::same_as<type, tc::constant<tc::break_>>) { \
+		return tc::implicit_cast<type>(tc::constant<tc::continue_>()); \
+	}
+
+#define tc_return_break_or_continue(exprseq) \
 	using BreakOrContinue = tc::common_type_break_or_continue_t< \
 		BOOST_PP_SEQ_FOR_EACH(TC_RETURN_BREAK_OR_CONTINUE_SEQUENCE_TYPE, _, exprseq) \
 		tc::constant<tc::continue_> \
 	>; \
 	BOOST_PP_SEQ_FOR_EACH_I(TC_RETURN_BREAK_OR_CONTINUE_SEQUENCE_EVAL, _, exprseq) \
-	if constexpr(!std::same_as<BreakOrContinue, tc::constant<break_>>) { \
-		return tc::implicit_cast<BreakOrContinue>(tc::constant<tc::continue_>()); \
-	}
-
-#define tc_return_break_or_continue(exprseq) \
-	tc_return_break_or_continue_impl(exprseq)
+	tc_return_continue_if_not_constant_break(BreakOrContinue)

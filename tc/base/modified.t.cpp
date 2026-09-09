@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) 2016-2023 think-cell Software GmbH
@@ -10,7 +9,7 @@
 #include "modified.h"
 #include "../unittest.h"
 
-UNITTESTDEF(tc_modified) {
+TC_STATIC_UNIT_TEST_DEFINE(tc_modified) {
 	int lvalue = 0;
 	static_assert(!tc::inplace_modifiable<int&>);
 	_ASSERTEQUAL(tc_modified(lvalue, _ = 11), 11);

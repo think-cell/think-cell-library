@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -19,28 +18,37 @@ namespace tc {
 	namespace reverse_adaptor_detail {
 		namespace for_each_reverse_default {
 			template<typename Rng, typename Sink>
-			constexpr auto for_each_reverse_impl(Rng&& rng, Sink const sink) MAYTHROW
-				-> tc::common_type_t<decltype(tc::continue_if_not_break(sink, tc::dereference_index(std::declval<Rng&>(), tc::as_lvalue(tc::begin_index(std::declval<Rng&>()))))), tc::constant<tc::continue_>>
+			constexpr auto for_each_reverse_impl(Rng&& rng, Sink const sink) noexcept(
+				noexcept(tc::begin_index(rng)) &&
+				noexcept(tc::decrement_index(rng, tc::as_lvalue(tc::end_index(rng)))) &&
+				noexcept(tc::yield(sink, tc::dereference_index(rng, tc::end_index(rng))))
+			)
+				-> tc::common_type_t<decltype(tc::yield(sink, tc::dereference_index(std::declval<Rng&>(), tc::as_lvalue(tc::begin_index(std::declval<Rng&>()))))), tc::constant<tc::continue_>>
 			{
 				auto const idxBegin = tc::begin_index(rng);
 				auto idxEnd = tc::end_index(rng);
 				while( idxBegin != idxEnd ) {
 					tc::decrement_index(rng, idxEnd);
-					tc_return_if_break(tc::continue_if_not_break(sink, tc::dereference_index(rng, idxEnd)))
+					tc_return_if_break(tc::yield(sink, tc::dereference_index(rng, idxEnd)))
 				}
 				return tc::constant<tc::continue_>();
 			}
 		}
 
-		DEFINE_TMPL_FUNC_WITH_CUSTOMIZATIONS(for_each_reverse)
+		TC_DEFINE_TMPL_FUNC_WITH_CUSTOMIZATIONS(for_each_reverse)
 
 		namespace for_each_reverse_adl {
-			template<tc::tuple_like Tuple, typename Sink,
-				typename ReverseIndexList = tc::mp_integer_list<tc::make_reverse_integer_sequence<std::size_t, 0, std::tuple_size<std::remove_reference_t<Tuple>>::value>>
-				TC_REQUIRES_CWG2369_WORKAROUND(!tc::range_with_iterators<Tuple>)
-			constexpr auto for_each_reverse_impl(adl_tag_t, Tuple&& tuple, Sink&& sink) return_decltype_MAYTHROW(
-				for_each_detail::for_each_parameter_pack(ReverseIndexList(), for_each_detail::tuple_index_sink<Tuple, tc::decay_t<Sink>>{tc_move_if_owned(tuple), tc_move_if_owned(sink)})
+			template<tc::tuple_range Tuple, typename Sink,
+				typename ReverseIndexList = tc::mp_integer_list<tc::make_reverse_integer_sequence<std::size_t, 0, tc::constexpr_size<Tuple>()>>
+				TC_REQUIRES_CWG2369_WORKAROUND(tc::prefers_for_each<Tuple>)
+			TC_DEBUGINLINE constexpr auto for_each_reverse_impl(adl_tag_t, Tuple&& tuple, Sink&& sink) return_decltype_MAYTHROW(
+				for_each_detail::for_each_parameter_pack(ReverseIndexList(), for_each_adl::no_adl::tuple_range_sink<Tuple, tc::decay_t<Sink>>{tc_move_if_owned(tuple), tc_move_if_owned(sink)})
 			)
+
+			template<typename Sink>
+			TC_DEBUGINLINE constexpr auto for_each_reverse_impl(adl_tag_t, std::nullopt_t, Sink const&) noexcept {
+				return tc::constant<tc::continue_>();
+			}
 		}
 	}
 
@@ -52,19 +60,20 @@ namespace tc {
 		struct [[nodiscard]] reverse_adaptor<Rng, false> : tc::range_adaptor_base_range<Rng>, tc::range_output_from_base_range {
 			using tc::range_adaptor_base_range<Rng>::range_adaptor_base_range;
 
-			template<tc::decayed_derived_from<reverse_adaptor> Self, typename Sink>
-			friend constexpr auto for_each_impl(Self&& self, Sink&& sink) return_MAYTHROW(
+			template<tc::reference_derived_from<reverse_adaptor> Self, typename Sink>
+			TC_DEBUGINLINE friend constexpr auto for_each_impl(Self&& self, Sink&& sink) return_MAYTHROW(
 				reverse_adaptor_detail::for_each_reverse(tc_move_if_owned(self).base_range(), tc_move_if_owned(sink))
 			)
 
-			template<tc::decayed_derived_from<reverse_adaptor> Self, typename Sink>
-			friend constexpr auto for_each_reverse_impl(Self&& self, Sink&& sink) return_MAYTHROW(
+			template<tc::reference_derived_from<reverse_adaptor> Self, typename Sink>
+			TC_DEBUGINLINE friend constexpr auto for_each_reverse_impl(Self&& self, Sink&& sink) return_MAYTHROW(
 				tc::for_each(tc_move_if_owned(self).base_range(), tc_move_if_owned(sink))
 			)
 
-			constexpr auto size() const& MAYTHROW requires tc::has_size<Rng> {
-				return tc::compute_range_adaptor_size<tc::identity{}>(this->base_range());
-			}
+			constexpr auto size() const& return_specifier_MAYTHROW(
+				requires tc::has_size<Rng>,
+				tc::compute_range_adaptor_size<std::identity{}>(this->base_range())
+			)
 		};
 
 		template<typename Rng>
@@ -80,18 +89,21 @@ namespace tc {
 			>
 		{
 		private:
-			using this_type = reverse_adaptor;
+			TC_DEFINE_THIS_TYPE;
 
 			static_assert(tc::has_decrement_index<std::remove_reference_t<Rng>>, "Base range must have bidirectional traversal or it cannot be reversed");
 
 		public:
 			using typename reverse_adaptor::range_iterator_from_index::tc_index;
 			using reverse_adaptor<Rng, false>::reverse_adaptor;
-			static constexpr bool c_bHasStashingIndex=tc::has_stashing_index<std::remove_reference_t<Rng>>::value;
-			static constexpr bool c_bPrefersForEach = true;
+			static consteval bool c_bHasStashingIndex() noexcept { return tc::has_stashing_index<std::remove_reference_t<Rng>>::value; }
+			friend auto prefers_for_each_impl(reverse_adaptor const&) TC_UNEVALUATED -> tc::constant<true>;
 
 		private:
-			STATIC_FINAL(begin_index)() const& noexcept -> tc_index {
+			TC_STATIC_FINAL_MOD(constexpr, begin_index)() const& noexcept(
+				noexcept(this->base_begin_index()) &&
+				noexcept(tc::decrement_index(this->base_range(), tc::as_lvalue(this->base_end_index())))
+			) -> tc_index {
 				auto idx = this->base_end_index();
 				if( this->base_begin_index() == idx ) {
 					return std::nullopt;
@@ -101,15 +113,18 @@ namespace tc {
 				}
 			}
 
-			STATIC_FINAL(end_index)() const& noexcept -> tc_index {
+			TC_STATIC_FINAL_MOD(constexpr, end_index)() const& noexcept -> tc_index {
 				return std::nullopt;
 			}
 
-			STATIC_FINAL(at_end_index)(tc_index const& idx) const& noexcept -> bool {
-				return !tc::explicit_cast<bool>(idx);
+			TC_STATIC_FINAL_MOD(constexpr, at_end_index)(tc_index const& idx) const& noexcept -> bool {
+				return !tc::make<bool>(idx);
 			}
 
-			STATIC_FINAL(increment_index)(tc_index& idx) const& noexcept -> void {
+			TC_STATIC_FINAL_MOD(constexpr, increment_index)(tc_index& idx) const& noexcept(
+				noexcept(this->base_begin_index()) &&
+				noexcept(tc::decrement_index(this->base_range(),*idx))
+			) -> void {
 				if (this->base_begin_index() == *idx) {
 					idx = std::nullopt;
 				} else {
@@ -117,7 +132,10 @@ namespace tc {
 				}
 			}
 
-			STATIC_FINAL(decrement_index)(tc_index& idx) const& noexcept -> void {
+			TC_STATIC_FINAL_MOD(constexpr, decrement_index)(tc_index& idx) const& noexcept(
+				noexcept(tc::increment_index(this->base_range(),*idx)) &&
+				noexcept(this->base_begin_index())
+			) -> void {
 				if (idx) {
 					tc::increment_index(this->base_range(),*idx);
 				} else {
@@ -125,15 +143,16 @@ namespace tc {
 				}
 			}
 
-			STATIC_FINAL(dereference_index)(auto&& idx) const& MAYTHROW -> decltype(auto) { // return_decltype_MAYTHROW causes ICE on MSVC 19.39
-				return tc::dereference_index(this->base_range(), *tc_move_if_owned(idx));
-			}
+			TC_STATIC_FINAL_MOD_FORWARD(
+				TC_FWD(template<typename Self, typename Index> constexpr),
+				dereference_index
+			)(TC_EXPLICIT_THIS Self&& self, Index&& idx) return_decltype_allow_xvalue_MAYTHROW(
+				tc::dereference_index(tc_move_if_owned(self).base_range(), *tc_move_if_owned(idx))
+			)
 
-			STATIC_FINAL(dereference_index)(auto&& idx) & MAYTHROW -> decltype(auto) { // return_decltype_MAYTHROW causes ICE on MSVC 19.39
-				return tc::dereference_index(this->base_range(), *tc_move_if_owned(idx));
-			}
-
-			STATIC_FINAL(distance_to_index)(tc_index const& idxLhs, tc_index const& idxRhs) const& noexcept
+			TC_STATIC_FINAL_MOD(constexpr, distance_to_index)(tc_index const& idxLhs, tc_index const& idxRhs) const& noexcept(
+				noexcept(tc::distance_to_index(this->base_range(), idxRhs ? *idxRhs : this->base_begin_index(), idxLhs ? *idxLhs : this->base_begin_index()))
+			)
 				requires tc::has_distance_to_index<std::remove_reference_t<Rng>>
 			{
 				return tc_modified(
@@ -143,15 +162,18 @@ namespace tc {
 				);
 			}
 
-			STATIC_FINAL(advance_index)(tc_index& idx, typename boost::range_difference<Rng>::type d) const& noexcept -> void
+			TC_STATIC_FINAL_MOD(constexpr, advance_index)(tc_index& idx, tc::distance_to_index_t<Rng> d) const& noexcept(
+				noexcept(tc::advance_index(this->base_range(), *idx, d)) &&
+				noexcept(this->base_begin_index()) &&
+				noexcept(tc::decrement_index(this->base_range(), *idx))
+			) -> void
 				requires
 					tc::has_advance_index<std::remove_reference_t<Rng>> &&
 					tc::has_decrement_index<std::remove_reference_t<Rng>> &&
 					tc::is_equality_comparable<tc_index>::value
 			{
-				using difference_type = typename boost::range_difference<Rng>::type;
 				if (idx) {
-					tc::advance_index(this->base_range(),*idx, tc::explicit_cast<difference_type>(-(d-1)));
+					tc::advance_index(this->base_range(),*idx, -(d-1));
 					if (this->base_begin_index() == *idx) {
 						idx = std::nullopt;
 					} else {
@@ -161,35 +183,40 @@ namespace tc {
 					if (0 != d) {
 						_ASSERT(d < 0);
 						idx = this->base_begin_index();
-						tc::advance_index(this->base_range(),*idx, tc::explicit_cast<difference_type>(-(d+1)));
+						tc::advance_index(this->base_range(),*idx, -(d+1));
 					}
 				}
 			}
 		public:
-			auto border_base_index(tc_index const& idx) const& noexcept {
+			constexpr auto border_base_index(tc_index const& idx) const& noexcept(
+				noexcept(tc::increment_index(this->base_range(), *std::declval<tc_index&>())) &&
+				noexcept(this->base_begin_index())
+			) {
 				return idx ? tc_modified(*idx, tc::increment_index(this->base_range(),_)) : this->base_begin_index();
 			}
 
-			auto element_base_index(tc_index const& idx) const& noexcept {
-				_ASSERT(!this->at_end_index(idx));
+			constexpr auto element_base_index(tc_index const& idx) const& noexcept {
+				_ASSERTE(!this->at_end_index(idx));
 				return *idx;
 			}
 		private:
-			STATIC_FINAL(middle_point)(tc_index & idx, tc_index const& idxEnd ) const& noexcept -> void requires tc::has_middle_point<Rng> {
+			TC_STATIC_FINAL_MOD(constexpr, middle_point)(tc_index & idx, tc_index const& idxEnd ) const& noexcept(
+				noexcept(tc::middle_point(this->base_range(), tc::as_lvalue(border_base_index(idxEnd)), border_base_index(idx)))
+			) -> void requires tc::has_middle_point<Rng> {
 				auto idxBeginBase = border_base_index(idxEnd);
 				tc::middle_point(this->base_range(), idxBeginBase, border_base_index(idx));
 				idx = idxBeginBase;
 			}
 		public:
-			template <typename It>
-			void take_inplace(It&& it) & noexcept {
-				tc::drop_inplace(this->base_range(), it.border_base());
-			}
+			template<typename It> requires (!std::is_lvalue_reference<Rng>::value)
+			constexpr auto take_inplace(It&& it) & return_decltype_noexcept(
+				tc::drop_inplace</* bAllowLinear */false>(this->base_range(), it.border_base())
+			)
 
-			template <typename It>
-			void drop_inplace(It&& it) & noexcept {
-				tc::take_inplace(this->base_range(), it.border_base());
-			}
+			template<typename It> requires (!std::is_lvalue_reference<Rng>::value)
+			constexpr auto drop_inplace(It&& it) & return_decltype_noexcept(
+				tc::take_inplace(this->base_range(), it.border_base())
+			)
 		};
 	}
 	using reverse_adaptor_adl::reverse_adaptor;

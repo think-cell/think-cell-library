@@ -17,7 +17,7 @@
 #include <vector>
 #include <algorithm>
 
-UNITTESTDEF(x3_test_char1)
+TC_UNIT_TEST_DEFINE(x3_test_char1)
 {
 	using spirit_test::test;
 

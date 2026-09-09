@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AutoVisualizer xmlns="http://schemas.microsoft.com/vstudio/debugger/natvis/2010">
+	<Type Name="tc::NQ::iterator_range&lt;*&gt;">
+		<!-- Only pointer ranges (i.e. tc::span) will work. Others will produce a harmless Natvis error. -->
+		<DisplayString>{m_begin,[m_end - m_begin]na}</DisplayString>
+		<Expand>
+			<Item Name="[size]">m_end - m_begin</Item>
+			<ArrayItems>
+				<Size>m_end - m_begin</Size>
+				<ValuePointer>m_begin</ValuePointer>
+			</ArrayItems>
+		</Expand>
+	</Type>
+</AutoVisualizer>

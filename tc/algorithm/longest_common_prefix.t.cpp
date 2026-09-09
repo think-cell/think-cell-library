@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -10,8 +9,8 @@
 #include "../unittest.h"
 
 namespace {
-UNITTESTDEF( longest_common_prefix ) {
-	tc_static_auto_constexpr_lambda(CheckLCP) = [](auto const& strLhs, auto const& strRhs, auto const& strPrefix, auto const& strSuffixLhs, auto const& strSuffixRhs) noexcept {
+TC_STATIC_UNIT_TEST_DEFINE( longest_common_prefix ) {
+	static auto constexpr CheckLCP = [](auto const& strLhs, auto const& strRhs, auto const& strPrefix, auto const& strSuffixLhs, auto const& strSuffixRhs) noexcept {
 		tc_auto_cref(pairstrstrPrefix, tc::longest_common_prefix<tc::return_take>(strLhs, strRhs));
 		_ASSERT(tc::equal(pairstrstrPrefix.first, pairstrstrPrefix.second));
 		_ASSERT(tc::equal(pairstrstrPrefix.first, strPrefix));

@@ -22,15 +22,13 @@ namespace boost { namespace spirit { namespace x3
 	struct expectation_failure_tag;
 
 	template <typename Iterator>
-	struct BOOST_SYMBOL_VISIBLE expectation_failure : std::runtime_error
+	struct expectation_failure
 	{
 	public:
 
-		expectation_failure(Iterator where, std::string const& which)
-		  : std::runtime_error("boost::spirit::x3::expectation_failure")
-		  , where_(where), which_(which)
+		expectation_failure(Iterator where, std::string const& which):
+			where_(where), which_(which)
 		{}
-		~expectation_failure() {}
 
 		std::string which() const { return which_; }
 		Iterator const& where() const { return where_; }
@@ -82,7 +80,7 @@ namespace boost { namespace spirit { namespace x3
 
 		template <typename Iterator, typename Skipper>
 		inline void skip_over(
-			Iterator& first, Iterator const& last, Skipper const& skipper)
+			Iterator& first, auto const& last, Skipper const& skipper)
 		{
 			std::optional<expectation_failure<Iterator>> failure;
 			while (skipper.parse(first, last, make_context<expectation_failure_tag>(failure), unused, unused))
@@ -90,13 +88,13 @@ namespace boost { namespace spirit { namespace x3
 		}
 
 		template <typename Iterator>
-		inline void skip_over(Iterator&, Iterator const&, unused_type)
+		inline void skip_over(Iterator&, auto const&, unused_type)
 		{
 		}
 
 		template <typename Iterator, typename Skipper>
 		inline void skip_over(
-			Iterator&, Iterator const&, unused_skipper<Skipper> const&)
+			Iterator&, auto const&, unused_skipper<Skipper> const&)
 		{
 		}
 	}
@@ -114,7 +112,7 @@ namespace boost { namespace spirit { namespace x3
 
 	template <typename Iterator, typename Context>
 	inline void skip_over(
-		Iterator& first, Iterator const& last, Context const& context)
+		Iterator& first, auto const& last, Context const& context)
 	{
 		detail::skip_over(first, last, x3::get<skipper_tag>(context));
 	}

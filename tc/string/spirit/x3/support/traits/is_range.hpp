@@ -11,6 +11,8 @@
 #include <boost/range/range_fwd.hpp>
 #include <boost/mpl/bool.hpp>
 
+#include "../../../../../range/subrange.h"
+
 namespace boost { namespace spirit { namespace x3 { namespace traits
 {
 	template <typename T, typename Enable = void>
@@ -21,6 +23,16 @@ namespace boost { namespace spirit { namespace x3 { namespace traits
 	template <typename T>
 	struct is_range<boost::iterator_range<T>>
 	  : mpl::true_
+	{};
+
+	template <typename It, typename... OptSentinel>
+	struct is_range<tc::no_adl::iterator_range<It, OptSentinel...>>
+		: mpl::true_
+	{};
+
+	template<typename Rng>
+	struct is_range<tc::no_adl::slice_range<Rng>>
+		: mpl::true_
 	{};
 }}}}
 

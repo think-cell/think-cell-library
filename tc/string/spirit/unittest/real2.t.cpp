@@ -49,7 +49,7 @@ void basic_real_parser_test(P parser)
 	_ASSERT(!test_attr("-1.2e", parser, attr));
 }
 
-UNITTESTDEF(x3_test_real2)
+TC_UNIT_TEST_DEFINE(x3_test_real2)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;
@@ -100,17 +100,17 @@ UNITTESTDEF(x3_test_real2)
 
 		_ASSERT(test("-nan", double_));
 		_ASSERT(test_attr("-nan", double_, d) &&
-			std::isnan(d) && std::signbit(d));
+			tc::isnan(d) && std::signbit(d));
 		_ASSERT(test("-NAN", double_));
 		_ASSERT(test_attr("-NAN", double_, d) &&
-			std::isnan(d) && std::signbit(d));
+			tc::isnan(d) && std::signbit(d));
 
 		_ASSERT(test("-nan(...)", double_));
 		_ASSERT(test_attr("-nan(...)", double_, d) &&
-			std::isnan(d) && std::signbit(d));
+			tc::isnan(d) && std::signbit(d));
 		_ASSERT(test("-NAN(...)", double_));
 		_ASSERT(test_attr("-NAN(...)", double_, d) &&
-			std::isnan(d) && std::signbit(d));
+			tc::isnan(d) && std::signbit(d));
 
 		_ASSERT(!test("1e999", double_));
 		_ASSERT(!test("1e-999", double_));

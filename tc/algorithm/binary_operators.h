@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -12,27 +11,23 @@
 #include "../base/modified.h"
 #include "../base/empty_chain.h"
 #include "round.h"
-#ifdef MSVC_WORKAROUND
-#include <boost/preprocessor/punctuation/comma.hpp>
-#include <boost/preprocessor/punctuation/paren.hpp>
-#endif
 
 namespace tc {
 	#pragma push_macro("GENERIC_OP_BODY")
 	#define GENERIC_OP_BODY(op, operation_body) \
-		template< typename Lhs, typename Rhs \
+		template< typename Lhs, typename Rhs, \
+			typename Result = std::conditional_t<std::same_as<conversion_t<Lhs, Rhs>, Lhs>, Lhs&&, conversion_t<Lhs, Rhs>>, \
+			std::enable_if_t<is_operation_available<Lhs&&, Rhs&&>::value>* = nullptr /* requires does not compile with Xcode16 */ \
 		> \
-			requires is_operation_available<Lhs&&, Rhs&&> \
-		[[nodiscard]] friend constexpr auto operator op(Lhs&& lhs, Rhs&& rhs) noexcept { \
+		[[nodiscard]] friend constexpr Result operator op(Lhs&& lhs, Rhs&& rhs) noexcept { \
 			static_assert(tc::decayed<conversion_t<Lhs, Rhs>>); \
-			using Result = std::conditional_t<std::is_same<conversion_t<Lhs, Rhs>, Lhs>::value, Lhs&&, conversion_t<Lhs, Rhs>>; \
 			Result _ = tc_move_if_owned(lhs); \
 			operation_body; \
-			if constexpr( std::is_same<Result, Lhs&&>::value ) { \
+			if constexpr( std::same_as<Result, Lhs&&> ) { \
 				return tc_move_if_owned(_); \
 			} else { \
 				static_assert( \
-					std::is_same<Result, tc::decay_t<Lhs>>::value \
+					std::same_as<Result, tc::decay_t<Lhs>> \
 					|| !is_compound_available<tc::decay_t<Lhs>, Rhs&&>, \
 					"conversion_t provides a conversion, despite " #op "= being offered by the original type" \
 				); \
@@ -67,9 +62,10 @@ namespace tc {
 			/*If we're not forwarding an rvalue, we're calling the operator on the result of tc::decay_copy(Lhs&), which is tc::decay_t<Lhs>& \
 				If we're forwarding an rvalue, we're calling the operator on remove_reference_t<Lhs>&. But is_same<tc::decay_t<Lhs>, remove_reference_t<Lhs>>::value. */ \
 			template< typename Lhs, typename Rhs > \
-			static constexpr auto is_operation_available = \
+			using is_operation_available = tc::constant< \
 				tc::derived_from<conversion_t<Lhs, Rhs>, name> \
-				&& is_compound_available<conversion_t<Lhs, Rhs>, Rhs>; \
+				&& is_compound_available<conversion_t<Lhs, Rhs>, Rhs> \
+			>; \
 		public: \
 			GENERIC_OP_BODY( op, _.operator op##=(tc_move_if_owned(rhs)) ); \
 		}; \
@@ -82,13 +78,14 @@ namespace tc {
 			template< typename Lhs, typename Rhs > \
 			using conversion_t = tc::decay_t<Lhs>; \
 			static_assert( std::is_fundamental<Other>::value, "external_" #name " is only meant for fundamental types" ); \
-			STATICASSERTSAME( tc::decay_t<Other>, Other ); \
+			static_assert(std::same_as< tc::decay_t<Other>, Other >); \
 			template< typename Lhs, typename Rhs > \
-			static constexpr auto is_operation_available =  \
+			using is_operation_available = tc::constant< \
 				tc::derived_from<std::remove_reference_t<Lhs>, Other> \
 				&& tc::derived_from<std::remove_reference_t<Rhs>, external_ ##name<Other, Base>> \
 				/* Same reasoning as in the internal operator */ \
-				&& is_compound_available<tc::decay_t<Lhs>, Rhs>; \
+				&& is_compound_available<tc::decay_t<Lhs>, Rhs> \
+			>; \
 		public: \
 			GENERIC_OP_BODY( op, { \
 				static_assert(!tc::generic_operator_helper::has_mem_fn_compound_ ##name<decltype((_)), decltype(tc_move_if_owned(rhs))>); \
@@ -184,21 +181,21 @@ namespace tc {
 			Rhs const& m_rhs;
 
 			template <typename LhsElement>
-			constexpr auto operator()(LhsElement&& lhselem) const& return_decltype_allow_xvalue_MAYTHROW( // should be NOEXCEPT, but NOEXCEPT does not allow xvalues.
+			TC_DEBUGINLINE constexpr auto operator()(LhsElement&& lhselem) const& return_decltype_allow_xvalue_MAYTHROW( // should be NOEXCEPT, but NOEXCEPT does not allow xvalues.
 				tc_invoke(FnOp(), tc_move_if_owned(lhselem), m_rhs)
 			)
 		};
 
 		struct no_prepost_scalar_operation {
-			static constexpr void pre(tc::unused /*scalar*/) noexcept {}
-			static constexpr void post(tc::unused /*lhs*/, tc::unused /*scalar*/) noexcept {}
+			TC_DEBUGINLINE static constexpr void pre(tc::unused /*scalar*/) noexcept {}
+			TC_DEBUGINLINE static constexpr void post(tc::unused /*lhs*/, tc::unused /*scalar*/) noexcept {}
 		};
 
 		template<typename Pred>
 		struct assert_zero_to_scalar_relation final : no_prepost_scalar_operation {
 			template<typename Scalar>
 			static constexpr void pre(Scalar const& scalar) noexcept {
-				_ASSERTE( Pred()(tc::explicit_cast<Scalar>(0), scalar) );
+				_ASSERTE( Pred()(tc::make<Scalar>(0), scalar) );
 			}
 		};
 	}
@@ -212,27 +209,20 @@ namespace tc {
 	namespace no_adl { \
 		template<typename Base = void, std::size_t nTransformDepth = 0, typename PrePostOperation = prepostopdefault> \
 		struct TC_EMPTY_BASES scalar_ ## name : std::conditional_t<std::is_void<Base>::value, tc::empty_chain<scalar_ ## name<void, nTransformDepth, PrePostOperation>>, Base> { \
-			template<tc::decayed_derived_from<scalar_ ## name> Lhs, typename Rhs \
-			IF_MSVC_WORKAROUND_ELSE( \
-				TC_FWD(BOOST_PP_COMMA() typename=decltype BOOST_PP_LPAREN()), /* workaround VS17.8 compiler bug: https://developercommunity.visualstudio.com/t/template-member-function-is-not-recogniz/10504199 */ \
-				TC_FWD(> requires requires {) \
-			) \
-				std::declval<Lhs>().template transform<nTransformDepth>(std::declval<scalar_binary_op_detail::no_adl::func<fnop, Rhs>>())IF_NO_MSVC_WORKAROUND(;) \
-			IF_MSVC_WORKAROUND_ELSE( \
-				BOOST_PP_RPAREN()>, \
-				} \
-			) \
-			[[nodiscard]] friend constexpr decltype(auto) operator op(Lhs&& lhs, Rhs const& rhs) noexcept { \
+			template<tc::reference_derived_from<scalar_ ## name> Lhs, typename Rhs> requires requires { \
+				std::declval<Lhs>().template transform<nTransformDepth>(std::declval<scalar_binary_op_detail::no_adl::func<fnop, Rhs>>()); \
+			} \
+			[[nodiscard]] TC_DEBUGINLINE friend constexpr decltype(auto) operator op(Lhs&& lhs, Rhs const& rhs) noexcept { \
 				PrePostOperation::pre(rhs); \
 				decltype(auto) _ = tc_move_if_owned(lhs).template transform<nTransformDepth>(scalar_binary_op_detail::no_adl::func<fnop, Rhs>{rhs}); \
 				PrePostOperation::post(_, rhs); \
 				return _; \
 			} \
 			\
-			template<tc::decayed_derived_from<scalar_ ## name> Lhs, typename Rhs> requires requires { \
+			template<tc::reference_derived_from<scalar_ ## name> Lhs, typename Rhs> requires requires { \
 				tc::for_each(std::declval<Lhs&>(), std::declval<scalar_binary_op_detail::no_adl::func<fnassignop, Rhs>>()); \
 			} \
-			friend constexpr Lhs& operator op ## =(Lhs& lhs, Rhs const& rhs) noexcept { \
+			TC_DEBUGINLINE friend constexpr Lhs& operator op ## =(Lhs& lhs, Rhs const& rhs) noexcept { \
 				PrePostOperation::pre(rhs); \
 				tc::for_each(lhs, scalar_binary_op_detail::no_adl::func<fnassignop, Rhs>{rhs}); \
 				PrePostOperation::post(lhs, rhs); \

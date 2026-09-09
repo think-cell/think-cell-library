@@ -10,7 +10,7 @@
 #include <boost/fusion/include/std_pair.hpp>
 #include <vector>
 
-UNITTESTDEF(x3_test_attr)
+TC_UNIT_TEST_DEFINE(x3_test_attr)
 {
 	using spirit_test::test_attr;
 	using boost::spirit::x3::attr;

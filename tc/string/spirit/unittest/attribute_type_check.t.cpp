@@ -108,7 +108,7 @@ void make_test(Attributes const&... attrs)
 	>(boost::fusion::vector<Attributes>(attrs)..., attrs...);
 }
 
-UNITTESTDEF(x3_test_attribute_type_check)
+TC_UNIT_TEST_DEFINE(x3_test_attribute_type_check)
 {
 	make_test<int, std::string>(123, "hello");
 }

@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -22,15 +21,15 @@ namespace {
 	static_assert(char32_ascii('0') == tc_utf16('0'));
 	static_assert(char32_ascii('0') == U'0');
 
-	using char16_cyrillic = tc::restricted_enum<tc::char16, 0x400, 0x4ff>;
+	using char16_cyrillic = tc::restricted_enum<tc::char16, 0x400, 0x4FF>;
 	// static_assert(char16_cyrillic(tc_utf16('\u0410')) == 'A');
 	static_assert(char16_cyrillic(tc_utf16('\u0410')) == tc_utf16('\u0410'));
 
-	using char32_cyrillic = tc::restricted_enum<char32_t, 0x400, 0x4ff>;
+	using char32_cyrillic = tc::restricted_enum<char32_t, 0x400, 0x4FF>;
 	// static_assert(char32_cyrillic(U'\u0410') == 'A');
 	static_assert(char32_cyrillic(U'\u0410') == U'\u0410');
 
-	using char32_miscellaneous_symbols_and_pictographs = tc::restricted_enum<char32_t, 0x1f300, 0x1f5ff>;
+	using char32_miscellaneous_symbols_and_pictographs = tc::restricted_enum<char32_t, 0x1F300, 0x1F5FF>;
 	// static_assert(char32_miscellaneous_symbols_and_pictographs(U'\U0001f47e') == '0');
 	// static_assert(char32_miscellaneous_symbols_and_pictographs(U'\U0001f47e') == tc_utf16('0'));
 	static_assert(char32_miscellaneous_symbols_and_pictographs(U'\U0001f47e') == U'\U0001f47e');
@@ -49,7 +48,7 @@ namespace {
 		}
 	}
 
-	void test() {
+	void test() noexcept {
 		using char16_including_surrogates = tc::restricted_enum<tc::char16, tc_utf16('\0'), tc_utf16('\uffff')>;
 		// char16_including_surrogates ch; // Doesn't compile: there are code units in this range that are not a code point
 	}
@@ -62,8 +61,8 @@ namespace {
 	using ELetterB = tc::restricted_enum<ELetter, eletterB, eletterB>;
 	using ELetterBC = tc::restricted_enum<ELetter, eletterB, eletterC>;
 	void restricted_enums() noexcept {
-		tc_static_auto_constexpr(eletterabA, ELetterAB(eletterA));
-		tc_static_auto_constexpr(eletterabB, ELetterAB(eletterB));
+		static auto constexpr eletterabA = ELetterAB(eletterA);
+		static auto constexpr eletterabB = ELetterAB(eletterB);
 		ELetterAB eletterabOutput;
 		eletterabOutput = eletterabA;
 		eletterabOutput = eletterA;
@@ -71,7 +70,7 @@ namespace {
 		eletterbcOutput = eletterabA;
 		_ASSERTEQUAL(eletterabOutput, eletterbcOutput);
 		// _ASSERTEQUAL(eletterabOutput, tc::char_ascii('0')); // Doesn't compile: nonsensical comparison.
-		tc_static_auto_constexpr(eletterb, ELetterB(eletterB));
+		static auto constexpr eletterb = ELetterB(eletterB);
 		_ASSERTEQUAL(eletterabA - eletterabOutput, 0);
 		_ASSERTEQUAL(eletterabOutput + (eletterabB - eletterabOutput), eletterabB);
 
@@ -80,18 +79,18 @@ namespace {
 
 		// [](ELetterAB) noexcept {}(eletterA); // Doesn't compile: can't be implicit
 		// [](ELetterAB) noexcept {}(tc::implicit_cast<ELetterAB>(eletterA)); // Doesn't compile: can't be implicit
-		[](ELetterAB) noexcept {}(tc::explicit_cast<ELetterAB>(eletterA)); // Compiles: it's explicit
+		[](ELetterAB) noexcept {}(tc::make<ELetterAB>(eletterA)); // Compiles: it's explicit
 		[](ELetterAB) noexcept {}(eletterb); // Compiles: it's more specific
 
-		[](ELetterB) noexcept {}(tc::explicit_cast<ELetterB>(eletterabA)); // Compiles: it's explicit
-		[](ELetterB) noexcept {}(tc::explicit_cast<ELetterB>(eletterA)); // Compiles: it's explicit
+		[](ELetterB) noexcept {}(tc::make<ELetterB>(eletterabA)); // Compiles: it's explicit
+		[](ELetterB) noexcept {}(tc::make<ELetterB>(eletterA)); // Compiles: it's explicit
 
-		[](ELetterBC) noexcept {}(tc::explicit_cast<ELetterBC>(eletterB)); // Compiles: it's explicit
+		[](ELetterBC) noexcept {}(tc::make<ELetterBC>(eletterB)); // Compiles: it's explicit
 		[](ELetterBC) noexcept {}(eletterb); // Compiles: it's more specific
 	}
 }
 
-UNITTESTDEF(restricted_enum_arithmetic) {
+TC_STATIC_UNIT_TEST_DEFINE(restricted_enum_arithmetic) {
 	char16_ascii ch('b');
 	ch += 1;
 	_ASSERTEQUAL(ch, 'c');

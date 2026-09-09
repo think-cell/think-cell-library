@@ -1,0 +1,145 @@
+{
+  "version": 9,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "vs",
+      "displayName": "Visual Studio 2026",
+      "generator": "Visual Studio 18 2026",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/vs",
+      "cacheVariables": {
+        "Boost_INCLUDE_DIR": "C:\\Libraries\\boost_1_87_0",
+        "Boost_LIBRARY_DIR": "C:\\Libraries\\boost_1_87_0"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "gcc-16",
+      "displayName": "GCC 16",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/gcc-16",
+      "cacheVariables": {
+        "Boost_INCLUDE_DIR": "/mnt/c/Libraries/boost_1_87_0/",
+        "Boost_LIBRARY_DIR": "/mnt/c/Libraries/boost_1_87_0/",
+        "CMAKE_C_COMPILER": "gcc-16",
+        "CMAKE_CXX_COMPILER": "g++-16"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
+    },
+    {
+      "name": "clang",
+      "inherits": "gcc-16",
+      "displayName": "Clang",
+      "binaryDir": "${sourceDir}/build/clang",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_CXX_FLAGS": "-stdlib=libc++"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "vs",
+      "configurePreset": "vs"
+    },
+    {
+      "name": "gcc-16",
+      "configurePreset": "gcc-16"
+    },
+    {
+      "name": "clang",
+      "configurePreset": "clang"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "vs",
+      "configurePreset": "vs",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": true
+      }
+    },
+    {
+      "name": "gcc-16",
+      "inherits": "vs",
+      "configurePreset": "gcc-16"
+    },
+    {
+      "name": "clang",
+      "inherits": "gcc-16",
+      "configurePreset": "clang"
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "vs",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "vs"
+        },
+        {
+          "type": "build",
+          "name": "vs"
+        },
+        {
+          "type": "test",
+          "name": "vs"
+        }
+      ]
+    },
+    {
+      "name": "gcc-16",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "gcc-16"
+        },
+        {
+          "type": "build",
+          "name": "gcc-16"
+        },
+        {
+          "type": "test",
+          "name": "gcc-16"
+        }
+      ]
+    },
+    {
+      "name": "clang",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "clang"
+        },
+        {
+          "type": "build",
+          "name": "clang"
+        },
+        {
+          "type": "test",
+          "name": "clang"
+        }
+      ]
+    }
+  ]
+}

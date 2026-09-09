@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -25,6 +24,8 @@
 #include <boost/preprocessor/seq/transform.hpp>
 #include <boost/preprocessor/seq/reverse.hpp>
 #include <boost/preprocessor/tuple/eat.hpp>
+#include <boost/preprocessor/variadic/size.hpp>
+#include <boost/preprocessor/cat.hpp>
 
 #define TC_EXPAND(...) __VA_ARGS__
 
@@ -167,6 +168,11 @@
 
 #define TC_OP_PAIR_TO_2ND_ELEMENT(state, data, pair) \
 	BOOST_PP_SEQ_ELEM(1, pair)
+
+// BOOST_PP_VARIADIC_SIZE does not support empty variadic list with VS17.13
+#define TC_PP_VARIADIC_SIZE_IMPL(...) 0
+#define TC_PP_VARIADIC_SIZE_IMPL_NOT_EMPTY(...) BOOST_PP_VARIADIC_SIZE(__VA_ARGS__)
+#define TC_PP_VARIADIC_SIZE(...) BOOST_PP_CAT(TC_PP_VARIADIC_SIZE_IMPL, __VA_OPT__(_NOT_EMPTY))(__VA_ARGS__)
 
 // Macro for accessing nameless union members within MS structs, which we can't control (can't name the union).
 // In Mac nameless union is not allowed, so the union has a name.

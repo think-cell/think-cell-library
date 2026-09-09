@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -50,7 +49,7 @@ namespace tc {
 		};
 
 		template <typename Derived>
-		struct track_outermost_instance : private track_instance_base<Derived> {
+		struct track_outermost_instance : private track_instance_base<Derived>, tc::nonmovable {
 			friend struct track_instance_base<Derived>; // for cast to Derived
 
 			track_outermost_instance() noexcept {
@@ -78,38 +77,34 @@ namespace tc {
 			}
 		};
 
-		template <typename Derived>
-		struct unique_instance {
-			static int s_nRefCnt;
-			static storage_for<Derived> s_ot;
-			unique_instance() noexcept {
-				if(0==s_nRefCnt++) {
-					s_ot.ctor();
-				}
-			}
-			~unique_instance() {
-				if(1==s_nRefCnt) {
-					s_ot.dtor();
-				}
-				--s_nRefCnt;
-			}
-		};
-		template <typename T> int unique_instance<T>::s_nRefCnt=0;
-		template <typename T> storage_for<T> unique_instance<T>::s_ot;
-
-		template <typename T>
-		struct scoped_increment {
-		private:
-			static int s_nRefCnt;
+		template<typename Tag>
+		struct scoped_increment_base_static {
+		protected:
+			inline static int s_nRefCnt=0;
+			static int& get() noexcept { return s_nRefCnt; }
 		public:
-			explicit scoped_increment() noexcept { ++s_nRefCnt; }
-			~scoped_increment() { --s_nRefCnt; }
 			static bool IsActive() noexcept { return 0 < s_nRefCnt; }
 		};
-		template <typename T> int scoped_increment<T>::s_nRefCnt=0;
+
+		template <typename base>
+		struct scoped_increment_impl : base, tc::nonmovable {
+			template<typename... Args>
+			explicit(1==sizeof...(Args)) scoped_increment_impl(Args&&... args) noexcept
+				: base(tc_move_if_owned(args)...)
+			{
+				++base::get();
+			}
+			~scoped_increment_impl() {
+				--base::get();
+			}
+		};
+
 	}
 	using no_adl::track_unique_instance;
 	using no_adl::track_outermost_instance;
-	using no_adl::unique_instance;
-	using no_adl::scoped_increment;
+	using no_adl::scoped_increment_impl;
+	template<typename Tag>
+	using scoped_increment=scoped_increment_impl<tc::no_adl::scoped_increment_base_static<Tag>>;
+	template<typename TVar>
+	using scoped_increment_variable=scoped_increment_impl<std::reference_wrapper<TVar>>;
 }

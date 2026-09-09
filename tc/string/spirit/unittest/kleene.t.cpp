@@ -36,7 +36,7 @@ namespace boost { namespace spirit { namespace x3 { namespace traits
 	};
 }}}}
 
-UNITTESTDEF(x3_test_kleene)
+TC_UNIT_TEST_DEFINE(x3_test_kleene)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;

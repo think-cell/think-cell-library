@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -19,7 +18,7 @@ namespace tc {
 	namespace union_adaptor_detail::no_adl {
 		template<typename Sink, bool bDisjoint>
 		struct union_adaptor_sink {
-			Sink const m_sink;
+			TC_NO_UNIQUE_ADDRESS Sink const m_sink;
 
 			constexpr auto operator()(interleave_2_detail::lhs_tag_t, auto&& lhs) const& MAYTHROW {
 				return tc_invoke(m_sink, tc_move_if_owned(lhs));
@@ -32,14 +31,6 @@ namespace tc {
 					_ASSERTFALSE;
 				}
 				return tc_invoke(m_sink, tc_move_if_owned(lhs));
-			}
-		};
-
-		template<typename Comp>
-		struct SNegateComp { // MSVC workaround: not a lambda for shorter symbol names
-			Comp const m_comp;
-			constexpr auto operator()(auto const& lhs, auto const& rhs) const& MAYTHROW {
-				return tc::negate(tc_invoke(m_comp, lhs, rhs));
 			}
 		};
 	}
@@ -58,17 +49,17 @@ namespace tc {
 		template<typename Comp, typename Rng0, typename Rng1, bool bDisjoint>
 		struct [[nodiscard]] union_adaptor<Comp, Rng0, Rng1, bDisjoint, false>
 		{
-			tc::tuple<
+			TC_NO_UNIQUE_ADDRESS tc::tuple<
 				tc::range_adaptor_base_range< Rng0 >,
 				tc::range_adaptor_base_range< Rng1 >
 			> m_tupleadaptbaserng;
 
 		protected:
-			Comp m_comp;
+			TC_NO_UNIQUE_ADDRESS Comp m_comp;
 
 		public:
 			template<typename Rhs0, typename Rhs1, typename Comp2>
-			explicit union_adaptor(Rhs0&& rhs0, Rhs1&& rhs1, Comp2&& comp) noexcept
+			explicit constexpr union_adaptor(Rhs0&& rhs0, Rhs1&& rhs1, Comp2&& comp) noexcept
 				: m_tupleadaptbaserng{{
 					{{aggregate_tag, tc_move_if_owned(rhs0)}},
 					{{aggregate_tag, tc_move_if_owned(rhs1)}}
@@ -77,31 +68,31 @@ namespace tc {
 			{}
 
 		public:
-			template<tc::decayed_derived_from<union_adaptor> Self, typename Sink>
-			friend auto for_each_impl(Self&& self, Sink&& sink) MAYTHROW {
-				return interleave_2_detail::internal_interleave_2(
-					tc::get<0>(tc_move_if_owned(self).m_tupleadaptbaserng).base_range(),
-					tc::get<1>(tc_move_if_owned(self).m_tupleadaptbaserng).base_range(),
+			template<tc::reference_derived_from<union_adaptor> Self, typename Sink>
+			friend constexpr auto for_each_impl(Self&& self, Sink&& sink) return_MAYTHROW(
+				interleave_2_detail::internal_interleave_2(
+					tc::at<0>(tc_move_if_owned(self).m_tupleadaptbaserng).base_range(),
+					tc::at<1>(tc_move_if_owned(self).m_tupleadaptbaserng).base_range(),
 					tc_move_if_owned(self).m_comp,
 					union_adaptor_detail::no_adl::union_adaptor_sink<Sink, bDisjoint>{tc_move_if_owned(sink)}
-				);
-			}
+				)
+			)
 
-			template<typename Self, std::enable_if_t<tc::decayed_derived_from<Self, union_adaptor>>* = nullptr> // use terse syntax when Xcode supports https://cplusplus.github.io/CWG/issues/2369.html
-			friend auto range_output_t_impl(Self&&) -> boost::mp11::mp_unique<boost::mp11::mp_append<
-				tc::range_output_t<decltype(tc::get<0>(std::declval<Self>().m_tupleadaptbaserng).base_range())>,
-				tc::range_output_t<decltype(tc::get<1>(std::declval<Self>().m_tupleadaptbaserng).base_range())>
-			>> {} // unevaluated
+			template<typename Self, std::enable_if_t<tc::reference_derived_from<Self, union_adaptor>>* = nullptr> // use terse syntax when Xcode supports https://cplusplus.github.io/CWG/issues/2369.html
+			friend auto range_output_t_impl(Self&&) TC_UNEVALUATED -> boost::mp11::mp_unique<boost::mp11::mp_append<
+				tc::range_output_t<decltype(tc::at<0>(std::declval<Self>().m_tupleadaptbaserng).base_range())>,
+				tc::range_output_t<decltype(tc::at<1>(std::declval<Self>().m_tupleadaptbaserng).base_range())>
+			>> {}
 
-			template<tc::decayed_derived_from<union_adaptor> Self, typename Sink>
-			friend auto for_each_reverse_impl(Self&& self, Sink&& sink) MAYTHROW {
-				return interleave_2_detail::internal_interleave_2(
-					tc::reverse(tc::get<0>(tc_move_if_owned(self).m_tupleadaptbaserng).base_range()),
-					tc::reverse(tc::get<1>(tc_move_if_owned(self).m_tupleadaptbaserng).base_range()),
-					union_adaptor_detail::no_adl::SNegateComp<Comp>{tc_move_if_owned(self).m_comp},
+			template<tc::reference_derived_from<union_adaptor> Self, typename Sink>
+			friend constexpr auto for_each_reverse_impl(Self&& self, Sink&& sink) return_MAYTHROW(
+				interleave_2_detail::internal_interleave_2(
+					tc::reverse(tc::at<0>(tc_move_if_owned(self).m_tupleadaptbaserng).base_range()),
+					tc::reverse(tc::at<1>(tc_move_if_owned(self).m_tupleadaptbaserng).base_range()),
+					tc::no_adl::SNegateComp<Comp>{tc_move_if_owned(self).m_comp},
 					union_adaptor_detail::no_adl::union_adaptor_sink<Sink, bDisjoint>{tc_move_if_owned(sink)}
-				);
-			}
+				)
+			)
 		};
 
 		template<typename Index0, typename Index1>
@@ -131,156 +122,161 @@ namespace tc {
 			>
 		{
 		private:
-			using this_type = union_adaptor;
+			TC_DEFINE_THIS_TYPE;
 
 		public:
 			using typename this_type::range_iterator_from_index::tc_index;
 			using union_adaptor<Comp, Rng0, Rng1, bDisjoint, false>::union_adaptor;
 
-			static constexpr bool c_bHasStashingIndex=tc::has_stashing_index<std::remove_reference_t<Rng0>>::value || tc::has_stashing_index<std::remove_reference_t<Rng1>>::value;
-			static constexpr bool c_bPrefersForEach = true;
+			static consteval bool c_bHasStashingIndex() noexcept {
+				return tc::has_stashing_index<std::remove_reference_t<Rng0>>::value
+					|| tc::has_stashing_index<std::remove_reference_t<Rng1>>::value;
+			}
+			friend auto prefers_for_each_impl(union_adaptor const&) TC_UNEVALUATED -> tc::constant<true>;
 
 		private:
-			void find_order(tc_index& idx) const& noexcept {
+			constexpr void find_order(tc_index& idx) const& noexcept {
 				if (base_at_end_index<0>(idx)) {
 					idx.m_order = base_at_end_index<1>(idx) ? std::weak_ordering::less : std::weak_ordering::greater;
 				} else if (base_at_end_index<1>(idx)) {
 					idx.m_order = std::weak_ordering::less;
 				} else {
-					idx.m_order = this->m_comp(base_dereference_index<0>(idx), base_dereference_index<1>(idx));
+					idx.m_order = this->m_comp(base_dereference_index<0>(*this, idx), base_dereference_index<1>(*this, idx));
 					if constexpr(bDisjoint) {
-						_ASSERT(tc::is_neq(idx.m_order));
+						_ASSERT(std::is_neq(idx.m_order));
 					}
 				}
 			}
 
 			template<int N>
-			void base_increment_index(tc_index& idx) const& noexcept {
-				tc::increment_index(tc::get<N>(this->m_tupleadaptbaserng).base_range(), tc::get<N>(idx));
+			constexpr void base_increment_index(tc_index& idx) const& noexcept {
+				tc::increment_index(tc::at<N>(this->m_tupleadaptbaserng).base_range(), tc::at<N>(idx));
 			}
 
 			template<int N>
-			void base_decrement_index(tc_index& idx) const& noexcept {
-				tc::decrement_index(tc::get<N>(this->m_tupleadaptbaserng).base_range(), tc::get<N>(idx));
+			constexpr void base_decrement_index(tc_index& idx) const& noexcept {
+				tc::decrement_index(tc::at<N>(this->m_tupleadaptbaserng).base_range(), tc::at<N>(idx));
 			}
 
 			template<int N>
-			bool base_at_end_index(tc_index const& idx) const& noexcept {
-				return tc::at_end_index(tc::get<N>(this->m_tupleadaptbaserng).base_range(), tc::get<N>(idx));
+			constexpr bool base_at_end_index(tc_index const& idx) const& noexcept {
+				return tc::at_end_index(tc::at<N>(this->m_tupleadaptbaserng).base_range(), tc::at<N>(idx));
 			}
 
 			template<int N>
-			bool base_at_begin_index(tc_index const& idx) const& noexcept {
-				return tc::get<N>(idx) == tc::get<N>(this->m_tupleadaptbaserng).base_begin_index();
+			constexpr bool base_at_begin_index(tc_index const& idx) const& noexcept {
+				return tc::at<N>(idx) == tc::at<N>(this->m_tupleadaptbaserng).base_begin_index();
 			}
 
-			template<int N, typename Index>
-			auto base_dereference_index(Index&& idx) const& return_decltype_MAYTHROW(
-				tc::dereference_index(tc::get<N>(this->m_tupleadaptbaserng).base_range(), tc::get<N>(tc_move_if_owned(idx)))
+			template<int N, typename Self, typename Index>
+			static constexpr auto base_dereference_index(Self&& self, Index&& idx) return_decltype_MAYTHROW(
+				tc::dereference_index(tc::at<N>(tc_move_if_owned(self).m_tupleadaptbaserng).base_range(), tc::at<N>(tc_move_if_owned(idx)))
 			)
 
-			STATIC_FINAL(at_end_index)(tc_index const& idx) const& noexcept -> bool {
+			TC_STATIC_FINAL_MOD(constexpr, at_end_index)(tc_index const& idx) const& noexcept -> bool {
 				return std::is_lt(idx.m_order) && base_at_end_index<0>(idx);
 			}
 
-			STATIC_FINAL(begin_index)() const& noexcept -> tc_index {
-				tc_index idx{{tc::get<0>(this->m_tupleadaptbaserng).base_begin_index(), tc::get<1>(this->m_tupleadaptbaserng).base_begin_index()}};
+			TC_STATIC_FINAL_MOD(constexpr, begin_index)() const& noexcept -> tc_index {
+				tc_index idx{{tc::at<0>(this->m_tupleadaptbaserng).base_begin_index(), tc::at<1>(this->m_tupleadaptbaserng).base_begin_index()}};
 				find_order(idx);
 				return idx;
 			}
 
-			STATIC_FINAL(dereference_index)(auto&& idx) const& MAYTHROW -> decltype(auto) {
+			TC_STATIC_FINAL_MOD_FORWARD(
+				TC_FWD(template<typename Self, typename Index> constexpr),
+				dereference_index
+			)(TC_EXPLICIT_THIS Self&& self, Index&& idx) noexcept(
+				noexcept(base_dereference_index<0>(tc_move_if_owned(self), tc_move_if_owned(idx))) &&
+				noexcept(base_dereference_index<1>(tc_move_if_owned(self), tc_move_if_owned(idx)))
+			) -> decltype(auto) {
 				return tc_conditional_prvalue_as_val(
 					std::is_lteq(idx.m_order),
-					base_dereference_index<0>(tc_move_if_owned(idx)),
-					base_dereference_index<1>(tc_move_if_owned(idx))
+					base_dereference_index<0>(tc_move_if_owned(self), tc_move_if_owned(idx)),
+					base_dereference_index<1>(tc_move_if_owned(self), tc_move_if_owned(idx))
 				);
 			}
 
-			STATIC_FINAL(end_index)() const& noexcept -> tc_index
+			TC_STATIC_FINAL_MOD(constexpr, end_index)() const& noexcept -> tc_index
 				requires tc::has_end_index<Rng0> && tc::has_end_index<Rng1>
 			{
-				tc_index idx{{tc::get<0>(this->m_tupleadaptbaserng).base_end_index(), tc::get<1>(this->m_tupleadaptbaserng).base_end_index()}, std::weak_ordering::less};
+				tc_index idx{{tc::at<0>(this->m_tupleadaptbaserng).base_end_index(), tc::at<1>(this->m_tupleadaptbaserng).base_end_index()}, std::weak_ordering::less};
 				return idx;
 			}
 
-			STATIC_FINAL(increment_index)(tc_index& idx) const& noexcept -> void {
-				if(std::is_lt(idx.m_order)) {
+			TC_STATIC_FINAL_MOD(constexpr, increment_index)(tc_index& idx) const& noexcept -> void {
+				if(std::is_lteq(idx.m_order)) {
 					base_increment_index<0>(idx);
-				} else {
-					if(tc::is_eq(idx.m_order)) {
-						base_increment_index<0>(idx);
-					} else {
-						_ASSERTDEBUG(std::is_gt(idx.m_order));
-					}
+				}
+				if(std::is_gteq(idx.m_order)) {
 					base_increment_index<1>(idx);
 				}
 
 				find_order(idx);
 			}
 
-			STATIC_FINAL(decrement_index)(tc_index& idx) const& noexcept -> void
+			TC_STATIC_FINAL_MOD(constexpr, decrement_index)(tc_index& idx) const& noexcept -> void
 				requires tc::has_decrement_index<Rng0> && tc::has_decrement_index<Rng1>
 			{
 				if (base_at_begin_index<0>(idx)) {
-					_ASSERT(!base_at_begin_index<1>(idx));
+					_ASSERTE(!base_at_begin_index<1>(idx));
 					base_decrement_index<1>(idx);
 					idx.m_order = std::weak_ordering::greater;
 				} else if (base_at_begin_index<1>(idx)) {
-					_ASSERT(!base_at_begin_index<0>(idx));
+					_ASSERTE(!base_at_begin_index<0>(idx));
 					base_decrement_index<0>(idx);
 					idx.m_order = std::weak_ordering::less;
 				} else {
 					auto idxOriginal = idx;
 					base_decrement_index<0>(idx);
 					base_decrement_index<1>(idx);
-					idx.m_order = tc::negate(this->m_comp(base_dereference_index<0>(idx), base_dereference_index<1>(idx)));
+					idx.m_order = tc::negate(this->m_comp(base_dereference_index<0>(*this, idx), base_dereference_index<1>(*this, idx)));
 					if(std::is_lt(idx.m_order)) {
-						tc::get<1>(idx) = tc::get<1>(tc_move(idxOriginal));
+						tc::at<1>(idx) = tc::at<1>(tc_move(idxOriginal));
 					} else if(std::is_gt(idx.m_order)) {
-						tc::get<0>(idx) = tc::get<0>(tc_move(idxOriginal));
+						tc::at<0>(idx) = tc::at<0>(tc_move(idxOriginal));
 					} else {
-						_ASSERTDEBUG(tc::is_eq(idx.m_order));
+						_ASSERTDEBUG(std::is_eq(idx.m_order));
 						_ASSERT(!bDisjoint);
 					}
 				}
 			}
 
 			// partition_point would be a more efficient customization point
-			STATIC_FINAL(middle_point)(tc_index& idx, tc_index const& idxEnd) const& noexcept -> void
+			TC_STATIC_FINAL_MOD(constexpr, middle_point)(tc_index& idx, tc_index const& idxEnd) const& noexcept -> void
 				requires tc::has_middle_point<Rng0> && tc::has_middle_point<Rng1>
 			{
-				if (tc::get<0>(idx) == tc::get<0>(idxEnd)) {
-					tc::middle_point(tc::get<1>(this->m_tupleadaptbaserng).base_range(), tc::get<1>(idx), tc::get<1>(idxEnd));
+				if (tc::at<0>(idx) == tc::at<0>(idxEnd)) {
+					tc::middle_point(tc::at<1>(this->m_tupleadaptbaserng).base_range(), tc::at<1>(idx), tc::at<1>(idxEnd));
 					idx.m_order = std::weak_ordering::greater;
 				} else {
-					auto idx0Begin = tc::get<0>(idx);
-					tc::middle_point(tc::get<0>(this->m_tupleadaptbaserng).base_range(), tc::get<0>(idx), tc::get<0>(idxEnd));
-					auto&& ref0 = base_dereference_index<0>(idx);
-					tc::get<1>(idx) = tc::iterator2index<Rng1>(
+					auto idx0Begin = tc::at<0>(idx);
+					tc::middle_point(tc::at<0>(this->m_tupleadaptbaserng).base_range(), tc::at<0>(idx), tc::at<0>(idxEnd));
+					auto&& ref0 = base_dereference_index<0>(*this, idx);
+					tc::at<1>(idx) = tc::iterator_to_index<Rng1>(
 						tc::lower_bound(
-							tc::make_iterator(tc::get<1>(tc::as_mutable(this->m_tupleadaptbaserng)).base_range(), tc::get<1>(idx)),
-							tc::make_iterator(tc::get<1>(tc::as_mutable(this->m_tupleadaptbaserng)).base_range(), tc::get<1>(idxEnd)),
+							tc::make_iterator(tc::at<1>(tc::as_mutable(this->m_tupleadaptbaserng)).base_range(), tc::at<1>(idx)),
+							tc::make_iterator(tc::at<1>(tc::as_mutable(this->m_tupleadaptbaserng)).base_range(), tc::at<1>(idxEnd)),
 							ref0,
-							tc::greaterfrom3way([&](auto const& _1, auto const& _2) noexcept { return this->m_comp(_2, _1); })
+							tc::greater_from_three_way([&](auto const& _1, auto const& _2) noexcept { return this->m_comp(_2, _1); })
 						)
 					);
 
 					if (base_at_end_index<1>(idx)) {
 						idx.m_order = std::weak_ordering::less;
 					} else {
-						auto&& ref1 = base_dereference_index<1>(idx);
+						auto&& ref1 = base_dereference_index<1>(*this, idx);
 
 						idx.m_order = this->m_comp(ref0, ref1);
 						_ASSERT(std::is_lteq(idx.m_order));
 
-						if (tc::is_eq(idx.m_order)) {
-							auto idx0 = tc::get<0>(idx);
-							typename boost::range_size<Rng0>::type n = 0;
+						if (std::is_eq(idx.m_order)) {
+							auto idx0 = tc::at<0>(idx);
+							decltype(tc::size_linear_raw(tc::at<0>(this->m_tupleadaptbaserng).base_range())) n = 0;
 							while (idx0Begin != idx0) {
-								tc::decrement_index(tc::get<0>(this->m_tupleadaptbaserng).base_range(), idx0);
+								tc::decrement_index(tc::at<0>(this->m_tupleadaptbaserng).base_range(), idx0);
 
-								if (tc::is_neq(this->m_comp(tc::dereference_index(tc::get<0>(this->m_tupleadaptbaserng).base_range(), idx0), ref1))) {
+								if (std::is_neq(this->m_comp(tc::dereference_index(tc::at<0>(this->m_tupleadaptbaserng).base_range(), idx0), ref1))) {
 									_ASSERT(!bDisjoint);
 									break;
 								}
@@ -290,7 +286,7 @@ namespace tc {
 								base_increment_index<1>(idx);
 								--n;
 
-								if (base_at_end_index<1>(idx) || std::is_lt(this->m_comp(ref0, base_dereference_index<1>(idx)))) {
+								if (base_at_end_index<1>(idx) || std::is_lt(this->m_comp(ref0, base_dereference_index<1>(*this, idx)))) {
 									idx.m_order = std::weak_ordering::less;
 									break;
 								}
@@ -307,22 +303,22 @@ namespace tc {
 	constexpr auto enable_stable_index_on_move<tc::union_adaptor<Comp, Rng0, Rng1, bDisjoint, true>>
 		= tc::stable_index_on_move<Rng0> && tc::stable_index_on_move<Rng1>;
 
-	template<typename Comp, typename Rng0, typename Rng1, bool bDisjoint>
-	[[nodiscard]] auto split_union(no_adl::subrange<union_adaptor<Comp, Rng0, Rng1, bDisjoint> &> const& rngsubunion) return_decltype_NOEXCEPT( // make_tuple is noexcept(false); the rest of this should only throw bad_alloc
-		tc::make_tuple(
-			tc::slice(tc::get<0>(rngsubunion.base_range().m_tupleadaptbaserng).base_range(), tc::get<0>(rngsubunion.begin_index()), tc::get<0>(rngsubunion.end_index())),
-			tc::slice(tc::get<1>(rngsubunion.base_range().m_tupleadaptbaserng).base_range(), tc::get<1>(rngsubunion.begin_index()), tc::get<1>(rngsubunion.end_index()))
-		)
-	)
+	template<typename T> requires tc::instance_tttaa<std::remove_reference_t<tc::subrange_arg_t<T>>, tc::union_adaptor>
+	[[nodiscard]] constexpr auto split_union(T&& rngsubunion) noexcept { // make_tuple is noexcept(false); the rest of this should only throw bad_alloc
+		return tc::make_tuple(
+			tc::slice(tc::at<0>(tc_move_if_owned(rngsubunion).base_range().m_tupleadaptbaserng).base_range(), tc::at<0>(rngsubunion.begin_index()), tc::at<0>(rngsubunion.end_index())),
+			tc::slice(tc::at<1>(tc_move_if_owned(rngsubunion).base_range().m_tupleadaptbaserng).base_range(), tc::at<1>(rngsubunion.begin_index()), tc::at<1>(rngsubunion.end_index()))
+		);
+	}
 
 	template<typename Rng0, typename Rng1, typename Comp = tc::fn_compare>
-	[[nodiscard]] auto union_range(Rng0&& rng0, Rng1&& rng1, Comp&& comp = Comp()) return_ctor_noexcept(
+	[[nodiscard]] constexpr auto union_range(Rng0&& rng0, Rng1&& rng1, Comp&& comp = Comp()) return_ctor_noexcept(
 		TC_FWD(union_adaptor< tc::decay_t<Comp>, Rng0, Rng1, /*bDisjoint*/false>),
 		(tc_move_if_owned(rng0), tc_move_if_owned(rng1), tc_move_if_owned(comp))
 	)
 
 	template<typename Rng0, typename Rng1, typename Comp = tc::fn_compare>
-	[[nodiscard]] auto disjoint_union_range(Rng0&& rng0, Rng1&& rng1, Comp&& comp = Comp()) return_ctor_noexcept(
+	[[nodiscard]] constexpr auto disjoint_union_range(Rng0&& rng0, Rng1&& rng1, Comp&& comp = Comp()) return_ctor_noexcept(
 		TC_FWD(union_adaptor< tc::decay_t<Comp>, Rng0, Rng1, /*bDisjoint*/true>),
 		(tc_move_if_owned(rng0), tc_move_if_owned(rng1), tc_move_if_owned(comp))
 	)

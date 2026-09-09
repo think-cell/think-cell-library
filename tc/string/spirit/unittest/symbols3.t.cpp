@@ -35,7 +35,7 @@ int eval(roman const & c)
 	return c.a.value_or(0) + c.b.value_or(0) + c.c.value_or(0);
 }
 
-UNITTESTDEF(x3_test_symbols3)
+TC_UNIT_TEST_DEFINE(x3_test_symbols3)
 {
 	using spirit_test::test;
 	using spirit_test::test_attr;

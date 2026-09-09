@@ -58,7 +58,7 @@ namespace boost { namespace spirit { namespace x3
 		template <typename Iterator>
 		void print_some(
 			char const* tag
-		  , Iterator first, Iterator const& last) const
+		  , Iterator first, auto const& last) const
 		{
 			print_indent(indent);
 			out << '<' << tag << '>';
@@ -74,7 +74,7 @@ namespace boost { namespace spirit { namespace x3
 		template <typename Iterator, typename Attribute, typename State>
 		void operator()(
 			Iterator const& first
-		  , Iterator const& last
+		  , auto const& last
 		  , Attribute const& attr
 		  , State state
 		  , std::string const& rule_name) const

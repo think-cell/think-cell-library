@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -11,6 +10,7 @@
 #include "../base/assert_defs.h"
 #include "../base/functors.h"
 #include "../base/tag_type.h"
+#include "../base/this_type.h"
 #include "../range/adjacent_adaptor.h"
 #include "../range/make_range.h"
 #include "../range/meta.h"
@@ -23,12 +23,11 @@
 
 #include "../container/container_traits.h"
 #include "../container/container.h" // tc::vector
-#include "../container/cont_assign.h"
+#include "../container/cont_algorithm.h"
 #include "../container/insert.h"
 #include "../container/cont_reserve.h"
 
 #include "../storage_for.h"
-#include "../string/spirit.h"
 
 #include "append.h"
 #include "size.h"
@@ -38,7 +37,6 @@
 #include "empty.h"
 #include "minmax.h"
 #include "compare.h"
-#include "for_each_xxx.h"
 #include "accumulate.h"
 #include "size_bounded.h"
 #include "find.h"
@@ -46,12 +44,10 @@
 #include "best_element.h"
 #include "partition_iterator.h"
 #include "partition_range.h"
-#include "size_linear.h"
 
 
 #include <boost/preprocessor/repetition/enum.hpp>
 #include <boost/utility.hpp>
-#include <boost/range/algorithm/copy.hpp>
 
 #include <boost/multi_index_container_fwd.hpp>
 #include <boost/multi_index/hashed_index_fwd.hpp>
@@ -65,158 +61,115 @@
 #include <algorithm>
 
 namespace tc {
-	template< typename Rng, typename Less = tc::fn_less>
-	[[nodiscard]] constexpr bool is_strictly_sorted(Rng const& rng, Less less = Less()) noexcept {
-		return tc::all_of(tc::adjacent<2>(rng), [&](auto const& first, auto const& second) noexcept {
-			return less(first, second);
-		});
-	}
-	template< typename Rng, typename Less = tc::fn_less>
-	[[nodiscard]] constexpr bool is_sorted(Rng const& rng, Less less = Less()) MAYTHROW {
-		return !tc::any_of(tc::adjacent<2>(rng), [&](auto const& first, auto const& second) MAYTHROW {
-			return less(second, first); // MAYTHROW
-		});
+	namespace no_adl {
+		template<typename Less>
+		struct less_no_invoke final { // MSVC workaround: not a lambda for shorter symbol names
+			Less m_less;
+			constexpr bool operator()(auto const& first, auto const& second) const& return_MAYTHROW(
+				m_less(first, second)
+			)
+		};
+
+		template<typename Less>
+		struct greater_no_invoke final { // MSVC workaround: not a lambda for shorter symbol names
+			Less m_less;
+			constexpr bool operator()(auto const& first, auto const& second) const& return_MAYTHROW(
+				m_less(second, first)
+			)
+		};
 	}
 
-	/////////////////////////////////
-	// associative containers
+	template< typename Rng, typename Less = tc::fn_less>
+	[[nodiscard]] constexpr bool is_strictly_sorted(Rng const& rng, Less&& less = Less()) MAYTHROW {
+		return tc::all_of(tc::adjacent<2>(rng), tc::no_adl::less_no_invoke<tc::decay_t<Less>>{tc_move_if_owned(less)});
+	}
 
-	namespace explicit_convert_adl {
-		template<typename TTarget, typename Rng>
-			requires has_mem_fn_lower_bound<TTarget> || has_mem_fn_hash_function<TTarget>
-		TTarget explicit_convert_impl(adl_tag_t, std::type_identity<TTarget>, Rng&& rng) noexcept {
-			TTarget cont;
-			// force each element to be inserted
-			tc::cont_must_insert_range(cont, tc_move_if_owned(rng));
-			return cont;
-		}
+	template< typename Rng, typename Less = tc::fn_less>
+	[[nodiscard]] constexpr bool is_sorted(Rng const& rng, Less&& less = Less()) MAYTHROW {
+		return !tc::any_of(tc::adjacent<2>(rng), tc::no_adl::greater_no_invoke<tc::decay_t<Less>>{tc_move_if_owned(less)});
 	}
 
 	/////////////////////////////////////////////////////
 	// sort
-#ifdef __clang__
-	namespace constexpr_sort_inplace_detail {
-
-		// This duplicates the functionality of tc::sort, which cannot be used in a constant expression,
-		// because it uses std::sort which is not constexpr (until C++20).
-		template<typename Iterator, typename Pred>
-		constexpr void constexpr_sort_inplace(Iterator itBegin, Iterator itEnd, Pred pred) noexcept {
-#if defined(_CHECKS) && defined(TC_PRIVATE)
-			int nIterationCount = 0;
-#endif
-			while (1 < itEnd - itBegin) {
-				_ASSERTENOTIFY( ++nIterationCount <= 32 ); // Do we actually run into O(n^2) complexity?
-				auto itPartitionBegin = itBegin;
-				auto itPartitionEnd = tc_modified(itEnd, --_);
-				// Any iterator in the interval [itBegin, itEnd - 2] works.
-				// Middle is best for sorted and reverse sorted ranges.
-				auto itPivotElement = tc::middle_point(itBegin, itPartitionEnd);
-
-				for (;;) {
-					while (pred(*itPartitionBegin, *itPivotElement)) {
-						++itPartitionBegin;
-					}
-					while (pred(*itPivotElement, *itPartitionEnd)) {
-						--itPartitionEnd;
-					}
-
-					if (itPartitionEnd <= itPartitionBegin) {
-						break;
-					}
-
-					if (itPartitionBegin == itPivotElement) {
-						itPivotElement = itPartitionEnd;
-					} else if (itPartitionEnd == itPivotElement) {
-						itPivotElement = itPartitionBegin;
-					}
-					
-					tc::swap(*itPartitionBegin, *itPartitionEnd);
-
-					++itPartitionBegin;
-					--itPartitionEnd;
-				}
-
-				auto const itSplitPoint = itPartitionEnd + 1;
-	#if defined(_CHECKS) && defined(_DEBUG)
-				_ASSERTE(itBegin < itSplitPoint);
-				_ASSERTE(itSplitPoint < itEnd);
-
-				for (auto j = itBegin; j < itSplitPoint; ++j) {
-					_ASSERTE(!pred(*itPivotElement, *j));
-				}
-				for (auto j = itSplitPoint; j < itEnd; ++j) {
-					_ASSERTE(!pred(*j, *itPivotElement));
-				}
-	#endif
-
-				// Recur into smaller subrange and sort larger subrange in next iteration to get O(log n) space complexity.
-				if( itSplitPoint - itBegin < itEnd - itSplitPoint ) {
-					constexpr_sort_inplace_detail::constexpr_sort_inplace(itBegin, itSplitPoint, pred);
-					itBegin = itSplitPoint;
-				} else {
-					constexpr_sort_inplace_detail::constexpr_sort_inplace(itSplitPoint, itEnd, pred);
-					itEnd = itSplitPoint;
-				}
-			}
-		}
-	}
-#endif
 	template<typename Rng, typename Less = tc::fn_less>
-	constexpr void sort_inplace(Rng&& rng, Less&& less = Less()) noexcept(noexcept(less(tc::front(rng), tc::front(rng)))) {
-		if constexpr( has_mem_fn_sort< Rng >) {
+	constexpr void sort_inplace(Rng&& rng, Less&& less = Less()) noexcept(noexcept(less(*tc::begin(rng), *tc::begin(rng)))) {
+		if constexpr( tc::has_mem_fn_sort< Rng >) {
 			static_assert( std::is_lvalue_reference<Rng>::value );
 			rng.sort( tc_move_if_owned(less) );
 		} else {
-#ifdef __clang__ // xcode12 does not support constexpr std::sort
-			if(std::is_constant_evaluated()) {
-				constexpr_sort_inplace_detail::constexpr_sort_inplace(tc::begin(rng), tc::end(rng), less);
-				_ASSERTE( tc::is_sorted(rng, less) );
-			} else {
-#endif
-				std::sort( tc::begin(rng), tc::end(rng), tc_move_if_owned(less) );
-#ifdef __clang__
-			}
-#endif
+			std::sort( tc::begin(rng), tc::end(rng), tc_move_if_owned(less) );
 		}
 	}
 
 	template<typename Rng, typename Less = tc::fn_less>
-	void stable_sort_inplace(Rng&& rng, Less&& less = Less()) noexcept(noexcept(less(tc::front(rng), tc::front(rng)))) {
+	void stable_sort_inplace(Rng&& rng, Less&& less = Less()) noexcept(noexcept(less(*tc::begin(rng), *tc::begin(rng)))) {
 		std::stable_sort(tc::begin(rng), tc::end(rng), tc_move_if_owned(less));
 	}
 
+	template<typename TIntrusiveList, typename Less=tc::fn_less> requires
+		tc::instance_or_derived<std::remove_reference_t<TIntrusiveList>, boost::intrusive::list> ||
+		tc::instance_or_derived<std::remove_reference_t<TIntrusiveList>, boost::intrusive::slist>
+	void stable_sort_inplace(TIntrusiveList&& list, Less&& less=Less()) noexcept(noexcept(less(*tc::begin(list), *tc::begin(list)))) {
+		static_assert(std::is_lvalue_reference<TIntrusiveList>::value && !std::is_const<std::remove_reference_t<TIntrusiveList>>::value);
+		// member function sort(pred) of boost::intrusive::list/slist is stable with constant memory overhead while std::stable_sort attempts to allocate an O(N) buffer
+		// https://www.boost.org/doc/libs/1_87_0/doc/html/doxygen/classboost_1_1intrusive_1_1list.html
+		// https://www.boost.org/doc/libs/1_87_0/doc/html/doxygen/classboost_1_1intrusive_1_1slist.html
+		list.sort(tc_move_if_owned(less));
+	}
+
 	template< typename Less=tc::fn_less >
-	constexpr void strictly_sort_inplace(auto&& rng, Less less=Less()) noexcept(noexcept(less(tc::front(rng), tc::front(rng)))) {
+	constexpr void strictly_sort_inplace(auto&& rng, Less less=Less()) noexcept(noexcept(less(*tc::begin(rng), *tc::begin(rng)))) {
 		tc::sort_inplace(rng, less);
 		_ASSERT( tc::is_strictly_sorted(rng, less) );
 	}
 
 	namespace no_adl {
 		template<typename Rng, bool bStable>
+		struct sorted_index_adaptor;
+	}
+	using no_adl::sorted_index_adaptor;
+}
+
+template<typename Rng, bool bStable>
+struct tc_sorted_index_range_adaptor_params final : tc_index_range_adaptor_params<
+	/*Derived*/tc::sorted_index_adaptor<Rng, bStable>,
+	/*Rng*/tc::vector<tc::index_t<std::remove_reference_t<Rng>>>,
+	/*Flags*/tc::index_range_adaptor_flags::inherit_begin_end | tc::index_range_adaptor_flags::inherit_traversal
+> {};
+
+namespace tc {
+	namespace no_adl {
+		template<typename Rng, bool bStable>
 		struct [[nodiscard]] sorted_index_adaptor final
 			: tc::range_adaptor_base_range<Rng>
-			, tc::index_range_adaptor<
-				sorted_index_adaptor<Rng, bStable>,
-				tc::vector<tc::index_t<std::remove_reference_t<Rng>>>,
-				index_range_adaptor_flags::inherit_begin_end | index_range_adaptor_flags::inherit_traversal
+			, tc::no_adl::index_range_adaptor<tc_sorted_index_range_adaptor_params<Rng, bStable>>
+			, private std::conditional_t<
+				tc::borrowed_range<Rng>,
+				tc::empty_chain<void>,
+				std::conditional_t<
+					tc::stable_index_on_move<Rng>,
+					tc::noncopyable,
+					tc::nonmovable
+				>
 			>
-			, private tc::nonmovable // disable copy ctor and default move ctor
 		{
 		private:
-			using this_type = sorted_index_adaptor;
+			TC_DEFINE_THIS_TYPE;
 			using base_range_base = tc::range_adaptor_base_range<Rng>;
 			using index_base = typename this_type::index_range_adaptor;
 
 		public:
 			using base_range_base::base_range;
 			using typename index_base::tc_index;
-			static constexpr bool c_bHasStashingIndex=false;
+
+			static consteval bool c_bHasStashingIndex() noexcept { return false; }
+			static consteval bool c_bHasStashingIndexUntransform() noexcept { return false; }
 
 			template<typename LessOrComp>
-			explicit sorted_index_adaptor(Rng&& rng, LessOrComp lessorcomp) noexcept
+			explicit constexpr sorted_index_adaptor(Rng&& rng, LessOrComp lessorcomp) noexcept
 				: base_range_base(tc::aggregate_tag, tc_move_if_owned(rng))
-				, index_base(tc::aggregate_tag, tc::explicit_cast<tc::vector<tc::index_t<std::remove_reference_t<Rng>>>>(
-					tc::transform(tc::make_range_of_iterators(base_range()), tc_fn(tc::iterator2index<Rng>))
+				, index_base(tc::aggregate_tag, tc::make<tc::vector<tc::index_t<std::remove_reference_t<Rng>>>>(
+					tc::transform(tc::make_range_of_iterators(base_range()), tc_fn_raw(tc::iterator_to_index<Rng>))
 				))
 			{
 				tc::sort_inplace(
@@ -228,7 +181,7 @@ namespace tc {
 							static_assert(tc::random_access_range<Rng>);
 							tc_auto_cref(order, lessorcomp(lhs, rhs));
 							static_assert(tc::is_comparison_category<std::remove_cvref_t<decltype(order)>>);
-							if(tc::is_eq(order)) {
+							if(std::is_eq(order)) {
 								return 0<tc::distance_to_index(base_range(), idxLhs, idxRhs);
 							} else if(std::is_lt(order)) {
 								return true;
@@ -243,24 +196,16 @@ namespace tc {
 				);
 			}
 
-			sorted_index_adaptor(sorted_index_adaptor&& src) noexcept requires tc::stable_index_on_move<Rng> // tc::reference_or_value is movable for const Rng as well
-				: base_range_base(tc::base_cast<base_range_base>(tc_move(src)))
-				, index_base(tc::base_cast<index_base>(tc_move(src)))
-			{}
 		private:
-			STATIC_FINAL(dereference_index)(tc_index const& idx) const& return_decltype_MAYTHROW(
-				tc::dereference_index(base_range(), *idx)
-			)
-
-			STATIC_FINAL(dereference_index)(tc_index const& idx) & return_decltype_MAYTHROW(
-				tc::dereference_index(base_range(), *idx)
+			TC_STATIC_FINAL_MOD_FORWARD(TC_FWD(template<typename Self, typename Index> constexpr), dereference_index)(TC_EXPLICIT_THIS Self&& self, Index&& idx) return_decltype_MAYTHROW(
+				tc::dereference_index(tc_move_if_owned(self).base_range(), *idx)
 			)
 
 		public:
-			static decltype(auto) element_base_index(tc_index const& idx) noexcept {
+			static constexpr decltype(auto) element_base_index(tc_index const& idx) noexcept {
 				return *idx;
 			}
-			static decltype(auto) element_base_index(tc_index&& idx) noexcept {
+			static constexpr decltype(auto) element_base_index(tc_index&& idx) noexcept {
 				return *tc_move(idx);
 			}
 
@@ -269,17 +214,16 @@ namespace tc {
 			}
 		};
 	}
-	using no_adl::sorted_index_adaptor;
 
 	template<typename Rng, typename Less = tc::fn_less>
-	[[nodiscard]] auto sorted_iterator_range(Rng& rng, Less&& less = Less()) noexcept {
-		auto vecitSorted=tc::make_vector( tc::make_range_of_iterators(rng) );
+	[[nodiscard]] constexpr auto sorted_iterator_range(Rng& rng, Less&& less = Less()) noexcept {
+		auto vecitSorted=tc::make<tc::vector>( tc::make_range_of_iterators(rng) );
 		tc::sort_inplace(vecitSorted, tc::projected( tc_move_if_owned(less), tc::fn_indirection() ) );
 		return vecitSorted;
 	}
 
 	template<typename Rng, typename Less = tc::fn_less>
-	[[nodiscard]] auto sort(Rng&& rng, Less&& less = Less()) noexcept {
+	[[nodiscard]] constexpr auto sort(Rng&& rng, Less&& less = Less()) noexcept {
 		return tc::sorted_index_adaptor<Rng, false/*bStable*/>(tc_move_if_owned(rng), tc_move_if_owned(less));
 	}
 
@@ -291,7 +235,7 @@ namespace tc {
 	}
 
 	template<typename Rng, typename Comp = tc::fn_compare>
-	[[nodiscard]] auto stable_sort(Rng&& rng, Comp&& comp = Comp()) noexcept {
+	[[nodiscard]] constexpr auto stable_sort(Rng&& rng, Comp&& comp = Comp()) noexcept {
 		return tc::sorted_index_adaptor<Rng, true/*bStable*/>(tc_move_if_owned(rng), tc_move_if_owned(comp));
 	}
 	
@@ -304,39 +248,57 @@ namespace tc {
 			>
 		{
 		private:
-			using this_type = untransform_adaptor;
+			TC_DEFINE_THIS_TYPE;
 			using base_ = typename untransform_adaptor::index_range_adaptor;
 
 		public:
 			using typename base_::tc_index;
 			using base_::base_;
 
-			STATIC_FINAL_MOD(template<typename Index> constexpr, dereference_index)(Index&& idx) & return_decltype_MAYTHROW(
-				this->base_range().dereference_untransform(tc_move_if_owned(idx))
-			)
+			static consteval bool c_bHasStashingIndex() noexcept {
+				return std::remove_reference_t<Rng>::c_bHasStashingIndexUntransform();
+			}
 
-			STATIC_FINAL_MOD(template<typename Index> constexpr, dereference_index)(Index&& idx) const& return_decltype_MAYTHROW(
-				this->base_range().dereference_untransform(tc_move_if_owned(idx))
-			)
+			TC_STATIC_FINAL_MOD_FORWARD(constexpr, dereference_index)(TC_EXPLICIT_THIS auto&& self, auto&& idx) MAYTHROW -> decltype(auto) {
+				static_assert(std::is_lvalue_reference<decltype(self)>::value); // TODO Provide xvalue-aware dereference_untransform implementations.
+				return tc_move_if_owned(self).base_range().dereference_untransform(tc_move_if_owned(idx));
+			}
 		};
 	}
 
-	template<typename Rng>
-	[[nodiscard]] auto untransform(Rng&& rng) noexcept {
-		return no_adl::untransform_adaptor<Rng>(tc::aggregate_tag, tc_move_if_owned(rng));
+	template<tc::range_with_iterators Rng>
+	[[nodiscard]] constexpr decltype(auto) untransform(Rng&& rng) noexcept {
+		if constexpr (tc::instance_tta<std::remove_reference_t<Rng>, tc::transform_adaptor>) { // transform
+			return tc_move_if_owned(rng).base_range();
+		} else if constexpr (tc::borrowed_range<Rng> && tc::instance<tc::iterator_t<Rng>, tc::transform_iterator>) { // borrowed subrange of transform
+			if constexpr (tc::instance<tc::sentinel_t<Rng>, tc::transform_iterator>) {
+				// This unconditional unwrapping of `tc::end` works because `tc::transform` tries to keep the range common whenever possible.
+				// So every time we add a `tc::transform_iterator` on `tc::begin`, we also add one add `tc::end`, when we can.
+				// As such, everytime `tc::end` is a `tc::transform_iterator` it is on the same level as the `tc::begin` one.
+				return tc::slice(tc::begin(rng).border_base(), tc::end(rng).border_base());
+			} else {
+				return tc::slice(tc::begin(rng).border_base(), tc::end(rng));
+			}
+		} else if constexpr (requires { requires tc::instance_tta<std::remove_reference_t<tc::subrange_arg_t<Rng>>, tc::transform_adaptor>; }) { // non-borrowed subrange of transform
+			static_assert(tc::has_index<Rng> && !tc::instance<tc::iterator_t<Rng>, tc::transform_iterator>, "if it's using transform_iterator, it's borrowed");
+			return tc::slice(untransform(tc_move_if_owned(rng).base_range()), tc::begin_index(rng), tc::end_index(rng));
+		} else { // other ranges
+			static_assert(requires { rng.dereference_untransform(tc::begin_index(rng)); }, "cannot untransform this range");
+			return no_adl::untransform_adaptor<Rng>(tc::aggregate_tag, tc_move_if_owned(rng));
+		}
 	}
 
 	///////////////////////////////////////
 	// partition ranges into subranges
 
-	template<typename Rng, typename Less = tc::fn_less>
-	[[nodiscard]] auto ordered_unique_range(Rng&& rng, Less&& less = Less()) noexcept {
+	template<typename Rng, typename Less = tc::less_key>
+	[[nodiscard]] constexpr auto ordered_unique_range(Rng&& rng, Less&& less = Less()) noexcept {
 		_ASSERTDEBUG( tc::is_sorted( rng, less ) );
-		return tc::adjacent_unique_range( tc_move_if_owned(rng), std::not_fn( tc_move_if_owned(less) ) );
+		return tc::adjacent_unique_range( tc_move_if_owned(rng), tc::not_fn( tc_move_if_owned(less) ) );
 	}
 
-	template<typename Rng, typename FuncRngStart, typename FuncRngElement, typename Less = tc::fn_less>
-	auto generator_ordered_unique_range(Rng&& rng, FuncRngStart funcStart, FuncRngElement funcElem, Less&& less = Less()) noexcept {
+	template<typename Rng, typename FuncRngStart, typename FuncRngElement, typename Less = tc::less_key>
+	constexpr auto generator_ordered_unique_range(Rng&& rng, FuncRngStart funcStart, FuncRngElement funcElem, Less&& less = Less()) noexcept {
 		std::optional<tc::range_value_t<Rng>> oelem;
 		tc::for_each(tc_move_if_owned(rng), [&](auto&& element) noexcept {
 			if (!oelem || less(*oelem, element)) {
@@ -348,24 +310,23 @@ namespace tc {
 	}
 
 	template<typename Rng, typename Comp = tc::fn_compare>
-	[[nodiscard]] auto stable_sort_unique_range(Rng&& rng, Comp const& comp = Comp()) noexcept {
-		return tc::ordered_unique_range( tc::stable_sort( tc_move_if_owned(rng), comp ), tc::lessfrom3way(comp) );
+	[[nodiscard]] constexpr auto stable_sort_unique_range(Rng&& rng, Comp const& comp = Comp()) noexcept {
+		return tc::ordered_unique_range( tc::stable_sort( tc_move_if_owned(rng), comp ), tc::less_from_three_way(comp) );
 	}
 
-	template<typename Rng, typename Less = tc::fn_less>
-	[[nodiscard]] auto sort_unique_range(Rng&& rng, Less const& less = Less()) noexcept {
+	template<typename Rng, typename Less = tc::less_key>
+	[[nodiscard]] constexpr auto sort_unique_range(Rng&& rng, Less const& less = Less()) noexcept {
 		return tc::ordered_unique_range( tc::sort( tc_move_if_owned(rng), less ), less );
 	}
 
-	template<typename Rng, typename Less = tc::fn_less>
-	[[nodiscard]] auto sort_inplace_unique_range(Rng&& rng, Less&& less = Less()) noexcept {
-		static_assert( !std::is_reference<Rng>::value );
+	template<typename Rng, typename Less = tc::less_key>
+	[[nodiscard]] constexpr auto sort_inplace_unique_range(Rng&& rng, Less&& less = Less()) noexcept {
 		tc::sort_inplace( rng, std::ref(less) );
 		return tc::ordered_unique_range( tc_move_if_owned(rng), tc_move_if_owned(less) );
 	}
 
 	template< typename Rng, typename Less, typename Accu >
-	void accumulate_each_unique_range(Rng&& cont, Less less, Accu accu) noexcept {
+	constexpr void accumulate_each_unique_range(Rng&& cont, Less less, Accu accu) noexcept {
 		range_filter< tc::decay_t<Rng> > rngfilter( cont );
 		tc::for_each(
 			tc::ordered_unique_range(
@@ -386,7 +347,7 @@ namespace tc {
 	}
 
 	template< typename Rng, typename Less, typename Accu >
-	void sort_accumulate_each_unique_range(Rng&& cont, Less less, Accu accu) noexcept {
+	constexpr void sort_accumulate_each_unique_range(Rng&& cont, Less less, Accu accu) noexcept {
 		tc::sort_inplace( cont, less );
 		tc::accumulate_each_unique_range(cont, tc_move(less), tc_move(accu));
 	}
@@ -422,41 +383,38 @@ namespace tc {
 		);
 	}
 
-	template<typename Cont, typename Less=tc::fn_less>
+	template<typename Cont, typename Less=tc::less_key>
 	constexpr void ordered_unique_inplace( Cont& cont, Less less=Less() ) noexcept(noexcept(less(tc::front(cont), tc::front(cont)))) {
-		_ASSERTDEBUG( tc::is_sorted( cont, less ) );
-		tc::adjacent_unique_inplace( cont, std::not_fn( tc_move(less) ) );
+		_ASSERT( tc::is_sorted( cont, less ) );
+		tc::adjacent_unique_inplace( cont, tc::not_fn( tc_move(less) ) );
 	}
 
-	template< typename Cont, typename Less=tc::fn_less >
+	template< typename Cont, typename Less=tc::less_key >
 	constexpr void sort_unique_inplace(Cont& cont, Less less=Less()) noexcept(noexcept(less(tc::front(cont), tc::front(cont)))) {
 		tc::sort_inplace( cont, less );
 		tc::ordered_unique_inplace( cont, tc_move(less) );
 	}
 
-	template< typename Cont, typename Less=tc::fn_less >
+	template< typename Cont, typename Less=tc::less_key >
 	void stable_sort_unique_inplace(Cont& cont, Less less=Less()) noexcept(noexcept(less(tc::front(cont), tc::front(cont)))) {
 		tc::stable_sort_inplace( cont, less );
 		tc::ordered_unique_inplace( cont, tc_move(less) );
 	}
 
 	template<typename Rng, typename Less>
-	auto ordered_unique_begin_and_count(Rng&& rng, Less&& less) noexcept {
+	constexpr auto ordered_unique_begin_and_count(Rng&& rng, Less&& less) noexcept {
 		return tc::transform(tc::ordered_unique_range( tc_move_if_owned(rng), tc_move_if_owned(less)), [&](auto const& rngSub) noexcept {
-			return std::make_pair(
-				tc::begin(rngSub),
-				tc::implicit_cast<typename boost::range_size< std::remove_reference_t<Rng> >::type >(tc::size_linear(rngSub))
-			);
+			return std::make_pair(tc::begin(rngSub), tc::size_linear(rngSub));
 		});
 	}
 
-	template<typename RangeReturn, typename Rng>
-	[[nodiscard]] auto plurality_element(Rng&& rng) noexcept {
-		auto vecitSorted = tc::sorted_iterator_range(rng, tc::fn_less()); // do not inline, oit->first points into vecitSorted
+	template<typename RangeReturn, tc::range_with_iterators Rng> requires (!tc::all_values_type<tc::range_value_t<Rng>>)
+	[[nodiscard]] constexpr auto plurality_element(Rng&& rng) noexcept {
+		auto vecitSorted = tc::sorted_iterator_range(rng, tc::less_key()); // do not inline, oit->first points into vecitSorted
 		if(auto oit = tc::max_element<tc::return_value_or_none>(
 			tc::ordered_unique_begin_and_count(
 				vecitSorted,
-				tc::projected(tc::fn_less(), fn_indirection())
+				tc::projected(tc::less_key(), fn_indirection())
 			),
 			tc_member(.second)
 		)) {
@@ -467,114 +425,99 @@ namespace tc {
 	}
 
 	template< typename RangeReturn, typename Rng, typename Pred >
-	[[nodiscard]] decltype(auto) trim_left_if(Rng&& rng, Pred&& pred) MAYTHROW {
+	[[nodiscard]] constexpr decltype(auto) trim_left_if(Rng&& rng, Pred&& pred) MAYTHROW {
 		static_assert( RangeReturn::allowed_if_always_has_border );
 		return tc_rewrap_temporary(Rng&&, RangeReturn::pack_border(
-			tc::find_first_if<tc::return_border_before_or_end>( tc_unwrap_temporary(rng), std::not_fn(tc_move_if_owned(pred)) ),
+			tc::find_first_if<tc::return_border_before_or_end>( tc_unwrap_temporary(rng), tc::not_fn(tc_move_if_owned(pred)) ),
 			tc_unwrap_temporary(tc_move_if_owned(rng))
 		));
 	}
 
 	template< typename RangeReturn, typename Rng, typename Pred >
-	[[nodiscard]] decltype(auto) trim_right_if(Rng&& rng, Pred&& pred) MAYTHROW {
+	[[nodiscard]] constexpr decltype(auto) trim_right_if(Rng&& rng, Pred&& pred) MAYTHROW {
 		static_assert( RangeReturn::allowed_if_always_has_border );
 		return tc_rewrap_temporary(Rng&&, RangeReturn::pack_border(
-			tc::find_last_if<tc::return_border_after_or_begin>( tc_unwrap_temporary(rng), std::not_fn(tc_move_if_owned(pred)) ),
+			tc::find_last_if<tc::return_border_after_or_begin>( tc_unwrap_temporary(rng), tc::not_fn(tc_move_if_owned(pred)) ),
 			tc_unwrap_temporary(tc_move_if_owned(rng))
 		));
 	}
 
 	template< typename Rng, typename Pred >
-	[[nodiscard]] decltype(auto) trim_if(Rng&& rng, Pred&& pred) MAYTHROW {
+	[[nodiscard]] constexpr decltype(auto) trim_if(Rng&& rng, Pred&& pred) MAYTHROW {
 		return tc_invoke(tc::chained(
-			 // clang crashes if we use return_decltype_allow_xvalue
+			// clang crashes if we use return_decltype_allow_xvalue
 			[&](auto&& rng)	-> decltype(auto) { return tc::trim_left_if<tc::return_drop>(tc_move_if_owned(rng), tc_move_if_owned(pred)); },
 			[&](auto&& rng)	-> decltype(auto) { return tc::trim_right_if<tc::return_take>(tc_move_if_owned(rng), pred); }
 		), tc_move_if_owned(rng));
 	}
 
 	template< typename RangeReturn, typename Rng, typename RngTrim >
-	[[nodiscard]] decltype(auto) trim_left(Rng&& rng, RngTrim const& rngTrim) MAYTHROW {
+	[[nodiscard]] constexpr decltype(auto) trim_left(Rng&& rng, RngTrim const& rngTrim) MAYTHROW {
 		return tc::trim_left_if<RangeReturn>( tc_move_if_owned(rng), [&](auto const& _) noexcept { return tc::find_first<tc::return_bool>(rngTrim, _); } );
 	}
 
 	template< typename RangeReturn, typename Rng, typename RngTrim >
-	[[nodiscard]] decltype(auto) trim_right(Rng&& rng, RngTrim const& rngTrim) MAYTHROW {
+	[[nodiscard]] constexpr decltype(auto) trim_right(Rng&& rng, RngTrim const& rngTrim) MAYTHROW {
 		return tc::trim_right_if<RangeReturn>( tc_move_if_owned(rng), [&](auto const& _) noexcept { return tc::find_first<tc::return_bool>(rngTrim, _); } );
 	}
 
 	template< typename Rng, typename RngTrim >
-	[[nodiscard]] decltype(auto) trim(Rng&& rng, RngTrim const& rngTrim) MAYTHROW {
+	[[nodiscard]] constexpr decltype(auto) trim(Rng&& rng, RngTrim const& rngTrim) MAYTHROW {
 		return tc::trim_if( tc_move_if_owned(rng), [&](auto const& _) noexcept { return tc::find_first<tc::return_bool>(rngTrim, _); } );
 	}
 
 	template< typename Rng, typename T >
-	[[nodiscard]] bool contains_single(Rng const& rng, T const& t) noexcept {
+	[[nodiscard]] constexpr bool contains_single(Rng const& rng, T const& t) noexcept {
 		return 1==size_bounded(rng,2) && tc::front( rng )==t;
 	}
 
-	namespace cont_find_detail {
-		template< typename RangeReturn, typename Cont>
-		decltype(auto) cont_find_impl(Cont& cont, tc::iterator_t< Cont > it) noexcept {
-			if( it==tc::end(cont) ) {
-				return RangeReturn::pack_no_element(
-					cont
-				);
-			} else {
-				return RangeReturn::pack_element(
-					it,
-					cont
-				);
-			}
-		}
+#ifdef TC_DEBUG
+	namespace inplace_vector_adl {
+		template< typename T, std::size_t N> struct inplace_vector;
 	}
-
-	template< typename RangeReturn, typename Cont, typename Arg >
-	[[nodiscard]] decltype(auto) cont_find(Cont& cont, Arg&& arg) noexcept {
-		return cont_find_detail::cont_find_impl<RangeReturn>(cont, cont.find(tc_move_if_owned(arg)));
-	}
-
-#ifdef _DEBUG
-	using static_vector_size_t = std::uint32_t; // fixed width integer for shared heap
-	namespace static_vector_adl {
-		template< typename T, tc::static_vector_size_t N> struct static_vector;
-	}
-	using static_vector_adl::static_vector;
+	using inplace_vector_adl::inplace_vector;
 #endif
 
 	template<typename Rng>
 	void assert_no_null_terminator(Rng const& rng) noexcept {
-		if constexpr( tc::char_type< tc::range_value_t<Rng const&> > ) {
-			_ASSERT( !tc::find_first<tc::return_bool>(rng, tc::explicit_cast<tc::range_value_t<Rng const&>>('\0') ));
+		if constexpr( tc::actual_char< tc::range_value_t<Rng const&> > ) {
+			_ASSERT( !tc::find_first<tc::return_bool>(rng, tc::make<tc::range_value_t<Rng const&>>('\0') ));
 		}
 	}
 
 	template<typename Rng>
 	void remove_null_terminator(Rng& rng) noexcept {
-		static_assert( tc::char_type< tc::range_value_t<decltype((rng))> > );
-		_ASSERTEQUAL( tc::back(rng), tc::explicit_cast< tc::range_value_t<decltype((rng))> >('\0') );
+		static_assert( tc::actual_char< tc::range_value_t<decltype((rng))> > );
+		_ASSERTEQUAL( tc::back(rng), tc::make< tc::range_value_t<decltype((rng))> >('\0') );
 		tc::drop_last_inplace(rng);
 		tc::assert_no_null_terminator(rng);
 	}
 
 	template<typename Char, std::size_t N>
 	[[nodiscard]] constexpr Char const* take_null_terminated(Char const (&ach)[N]) noexcept {
-		static_assert( tc::char_type<Char> );
+		static_assert( tc::actual_char<Char> );
 		_ASSERTDEBUG( tc::find_first<tc::return_bool>(tc::as_array(ach), Char()) );
 		return ach;
 	}
 
+	template<typename Char, std::size_t N>
+	[[nodiscard]] constexpr Char const* take_null_terminated(std::array<Char, N> const& ach) noexcept {
+		static_assert( tc::actual_char<Char> );
+		_ASSERTDEBUG( tc::find_first<tc::return_bool>(ach, Char()) );
+		return tc::ptr_begin(ach);
+	}
+
 	namespace get_buffer_detail {
-#if defined(TC_PRIVATE) && defined(_DEBUG) && !defined(__clang__)
+#if defined(TC_PRIVATE) && defined(TC_DEBUG) && !defined(__clang__)
 		namespace no_adl {
 			template<typename Cont>
 			struct container_with_sentinel final {
 				using type = Cont;
 			};
 
-			template<typename T, tc::static_vector_size_t N>
-			struct container_with_sentinel<tc::static_vector<T, N>> final {
-				using type = tc::static_vector<T, N + 1>;
+			template<typename T, std::size_t N>
+			struct container_with_sentinel<tc::inplace_vector<T, N>> final {
+				using type = tc::inplace_vector<T, N + 1>;
 			};
 		}
 #endif
@@ -586,7 +529,7 @@ namespace tc {
 		void append_buffer_allowing_nulls(Cont& cont, Func func) MAYTHROW {
 			auto const nOffset = tc::size(cont);
 
-#if defined(TC_PRIVATE) && defined(_DEBUG) && !defined(__clang__)
+#if defined(TC_PRIVATE) && defined(TC_DEBUG) && !defined(__clang__)
 			tc::cont_reserve(cont, tc::size(cont)+1);
 #endif
 
@@ -594,17 +537,17 @@ namespace tc {
 				tc::cont_extend(cont, cont.capacity(), boost::container::default_init); // Allow func to use the whole allocated buffer
 
 				// sentinel to detect buffer overrun
-				IF_NO_MSVC_WORKAROUND(static) constexpr typename boost::range_size<Cont>::type nSentinel= // workaround MSVC compiler bug: https://developercommunity.visualstudio.com/t/code-generation-bug-on-static-variable-i/10541326
-#if defined(TC_PRIVATE) && defined(_DEBUG) && !defined(__clang__)
-					1;
+				static auto constexpr nSentinel=
+#if defined(TC_PRIVATE) && defined(TC_DEBUG) && !defined(__clang__)
+					tc::make_size_proxy(1);
 				_ASSERT(nOffset+nSentinel <= tc::size(cont));
 				tc::for_each(tc::begin_next<tc::return_drop>(cont, nOffset), tc_fn(UNINITIALIZED));
 #else
-					0;
+					tc::make_size_proxy(0);
 #endif
 
 				auto const nNeededBufferSize = func(tc::ptr_begin(cont)+nOffset, tc::size(cont)-nOffset-nSentinel);
-#if defined(TC_PRIVATE) && defined(_DEBUG) && !defined(__clang__)
+#if defined(TC_PRIVATE) && defined(TC_DEBUG) && !defined(__clang__)
 				tc::assert_uninitialized(tc::back(cont));
 #endif
 
@@ -612,7 +555,7 @@ namespace tc {
 				if (nSize+nSentinel <= tc::size(cont)) {
 					_ASSERT(0 <= nSize);
 					tc::take_first_inplace(cont, nSize);
-					IF_TC_CHECKS(if (!tc::empty(cont)) _ASSERTINITIALIZED(tc::back(cont));)
+					TC_IF_CHECKS(if (!tc::empty(cont)) _ASSERTINITIALIZED(tc::back(cont));)
 					return;
 				}
 
@@ -629,7 +572,7 @@ namespace tc {
 			static_assert(tc::decayed<Cont>);
 
 			// sentinel to detect buffer overrun
-#if defined(TC_PRIVATE) && defined(_DEBUG) && !defined(__clang__)
+#if defined(TC_PRIVATE) && defined(TC_DEBUG) && !defined(__clang__)
 			typename no_adl::container_with_sentinel<Cont>::type
 #else
 			Cont
@@ -640,7 +583,7 @@ namespace tc {
 			}
 
 			append_buffer_allowing_nulls(cont, tc_move_if_owned(func));
-			if constexpr (std::is_same<Cont, decltype(cont)>::value) {
+			if constexpr (std::same_as<Cont, decltype(cont)>) {
 				return cont;
 			} else {
 				tc_return_cast( tc_move(cont) );
@@ -684,15 +627,15 @@ namespace tc {
 
 	template<typename Cont, typename Func>
 	void append_buffer(Cont& cont, Func&& func) MAYTHROW {
-		IF_TC_CHECKS(auto const nOffset = tc::size(cont));
+		TC_IF_CHECKS(auto const nOffset = tc::size(cont));
 		tc::get_buffer_detail::append_buffer_allowing_nulls<Cont>(cont, tc_move_if_owned(func)); // MAYTHROW
-		IF_TC_CHECKS(tc::assert_no_null_terminator(tc::begin_next<tc::return_drop>(cont, nOffset)));
+		TC_IF_CHECKS(tc::assert_no_null_terminator(tc::begin_next<tc::return_drop>(cont, nOffset)));
 	}
 
 	template<typename Cont, typename Func>
 	[[nodiscard]] Cont get_null_terminated_buffer(Func&& func) MAYTHROW {
 		auto cont=tc::get_buffer_detail::get_buffer_allowing_nulls<Cont>(tc_move_if_owned(func)); // MAYTHROW
-		static_assert( tc::char_type< tc::range_value_t<decltype((cont))> > );
+		static_assert( tc::actual_char< tc::range_value_t<decltype((cont))> > );
 		tc::remove_null_terminator(cont);
 		return cont;
 	}
@@ -700,8 +643,8 @@ namespace tc {
 	template<typename Cont, typename Func>
 	[[nodiscard]] Cont get_buffer_may_be_null_terminated(Func&& func) MAYTHROW {
 		auto cont = tc::get_buffer_detail::get_buffer_allowing_nulls<Cont>(tc_move_if_owned(func)); // MAYTHROW
-		static_assert( tc::char_type< tc::range_value_t<decltype((cont))> > );
-		tc::take_inplace(cont, tc::ends_with<tc::return_border_or_end>(cont, tc::single(tc::explicit_cast< tc::range_value_t<decltype((cont))> >('\0'))));
+		static_assert( tc::actual_char< tc::range_value_t<decltype((cont))> > );
+		tc::take_inplace(cont, tc::ends_with<tc::return_border_or_end>(cont, tc::single(tc::make< tc::range_value_t<decltype((cont))> >('\0'))));
 		tc::assert_no_null_terminator(cont);
 		return cont;
 	}
@@ -722,7 +665,7 @@ namespace tc {
 	std::pair< tc::iterator_t<boost::multi_index::detail::ordered_index<MultiIndexArgs...>>, bool >
 	multi_index_try_emplace_with_key(boost::multi_index::detail::ordered_index<MultiIndexArgs...>& ordered_index, K const& key, ValueTypeCtorArgs&& ... valuetypectorargs) MAYTHROW
 	{
-		auto it = ordered_index.lower_bound(key);
+		auto it = tc::lower_bound<tc::return_border>(ordered_index, key);
 		if (tc::end(ordered_index)==it || ordered_index.key_comp()(key, ordered_index.key_extractor()(*it))) {
 			return std::make_pair(
 				tc::cont_must_emplace_before(ordered_index, tc_move(it), tc_move_if_owned(valuetypectorargs)...), // MAYTHROW
@@ -765,20 +708,18 @@ namespace tc {
 	// remove_count_erase
 
 	template<typename Cont, typename Pred>
-	[[nodiscard]] 
-	typename tc::size_proxy< typename boost::range_size<Cont>::type > remove_count_erase_if(Cont& cont, Pred pred) noexcept {
-		typename boost::range_size<Cont>::type count=0;
+	[[nodiscard]] auto remove_count_erase_if(Cont& cont, Pred pred) noexcept {
+		decltype(tc::size_raw(cont)) count = 0;
 		tc::filter_inplace( cont, [&]( auto&& t ) noexcept ->bool {
 			bool const b=tc_invoke(pred, tc_move_if_owned(t));
 			count += (b ? 1 : 0);
 			return !b;
 		} );
-		return tc::size_proxy< typename boost::range_size<Cont>::type >(count);
+		return tc::make_size_proxy(count);
 	}
 
 	template<typename Cont, typename T>
-	[[nodiscard]] 
-	typename tc::size_proxy< typename boost::range_size<Cont>::type > remove_count_erase(Cont& cont, T const& t) noexcept {
+	[[nodiscard]] auto remove_count_erase(Cont& cont, T const& t) noexcept {
 		return remove_count_erase_if( cont, [&](auto const& _) noexcept { return tc::equal_to(_, t); } );
 	}
 
@@ -789,53 +730,43 @@ namespace tc {
 
 	template<typename Rng>
 	constexpr void reverse_inplace(Rng&& rng) noexcept {
-		if constexpr( has_mem_fn_reverse<std::remove_reference_t<Rng>> ) {
+		if constexpr( tc::has_mem_fn_reverse<Rng> ) {
 			rng.reverse();
 		} else {
 			std::reverse(tc::begin(rng), tc::end(rng));
 		}
 	}
 
-	template<typename Rng, typename Less>
-	[[nodiscard]] auto ordered_unique(Rng&& rng, Less less) noexcept code_return_decltype (
+	template<typename Rng, typename Less = tc::less_key>
+	[[nodiscard]] constexpr auto ordered_unique(Rng&& rng, Less less = Less()) noexcept code_return_decltype (
 		_ASSERTDEBUG( tc::is_sorted( rng, less ) );,
-		tc::adjacent_unique( tc_move_if_owned(rng), std::not_fn( tc_move(less) ) )
+		tc::adjacent_unique( tc_move_if_owned(rng), tc::not_fn( tc_move(less) ) )
 	)
 
-	template<typename Rng>
-	[[nodiscard]] auto ordered_unique(Rng&& rng) return_decltype_noexcept(
-		tc::ordered_unique( tc_move_if_owned(rng), tc::fn_less() )
-	)
-
-	template<typename Rng, typename Less = tc::fn_less>
-	[[nodiscard]] auto sort_inplace_unique(Rng&& rng, Less less = Less()) noexcept code_return_decltype(
+	template<typename Rng, typename Less = tc::less_key>
+	[[nodiscard]] constexpr auto sort_inplace_unique(Rng&& rng, Less less = Less()) noexcept code_return_decltype(
 		static_assert( !std::is_reference<Rng>::value );
 		tc::sort_inplace( rng, less );,
 		tc::ordered_unique( tc_move_if_owned(rng), tc_move(less) )
 	)
 
-	template<typename Rng, typename Less>
-	[[nodiscard]] auto sort_unique(Rng&& rng, Less less) return_decltype_noexcept(
+	template<typename Rng, typename Less = tc::less_key>
+	[[nodiscard]] constexpr auto sort_unique(Rng&& rng, Less less = Less()) return_decltype_noexcept(
 		tc::ordered_unique(tc::sort(tc_move_if_owned(rng), less), less)
 	)
 
-	template<typename Rng>
-	[[nodiscard]] auto sort_unique(Rng&& rng) return_decltype_noexcept(
-		sort_unique(tc_move_if_owned(rng), tc::fn_less())
-	)
-
-	template<typename Rng, typename Less=tc::fn_less>
+	template<typename Rng, typename Less=tc::less_key>
 	[[nodiscard]] constexpr auto constexpr_sort_unique(Rng&& rng, Less&& less=Less()) noexcept {
 		return tc_modified(
-			tc::make_static_vector<tc::constexpr_size<Rng>()>(tc_move_if_owned(rng)),
+			tc::make_inplace_vector<tc::constexpr_size<Rng>()>(tc_move_if_owned(rng)),
 			tc::sort_unique_inplace(_, tc_move_if_owned(less))
 		);
 	}
 
 	namespace find_first_or_unique_adl {
-		template< typename RangeReturn, IF_TC_CHECKS(bool c_bCheckUnique,) typename T, T... t, typename U >
-		[[nodiscard]] constexpr decltype(auto) find_first_or_unique_impl(adl_tag_t, IF_TC_CHECKS(tc::constant<c_bCheckUnique>,) std::integer_sequence<T, t...>, U const& u) noexcept {
-#ifdef _CHECKS
+		template< TC_IF_CHECKS(bool c_bCheckUnique,) typename T, T... t, typename U >
+		[[nodiscard]] constexpr bool find_first_or_unique_impl(adl_tag_t, std::type_identity<tc::return_bool>, TC_IF_CHECKS(tc::constant<c_bCheckUnique>,) std::integer_sequence<T, t...>, U const& u) noexcept {
+#ifdef TC_CHECKS
 			if constexpr (c_bCheckUnique) {
 				// This assert is stronger than the usual find_unique precondition, which allows duplicates as long as they are not searched for.
 				static_assert( tc::is_strictly_sorted(tc::constexpr_sort(tc::make_array(tc::aggregate_tag, t...))) );
@@ -849,41 +780,50 @@ namespace tc {
 	void binary_find_unique(tc::unordered_set<SetType> const& rng, T const& t, Less less) noexcept = delete;
 
 	namespace binary_find_first_or_unique_adl {
-		template< typename RangeReturn, bool c_bAssertUniqueness, typename Rng, typename T, typename Pred >
-		[[nodiscard]] decltype(auto) binary_find_first_or_unique(Rng&& rng, T const& t, Pred predLessOr3way) noexcept {
+		template<bool bThreeWay, typename Pred>
+		constexpr auto as_less(Pred& predLessOrThreeWay) noexcept {
+			if constexpr(bThreeWay) {
+				return tc::less_from_three_way(std::ref(predLessOrThreeWay));
+			} else {
+				return std::ref(predLessOrThreeWay);
+			}
+		}
+
+		template<bool bThreeWay, typename Pred>
+		constexpr auto as_greater(Pred& predLessOrThreeWay) noexcept {
+			if constexpr(bThreeWay) {
+				return tc::greater_from_three_way(std::ref(predLessOrThreeWay));
+			} else {
+				return tc::converse_relation(std::ref(predLessOrThreeWay));
+			}
+		}
+
+		template< typename RangeReturn, tc::checks checks, bool c_bAssertUniqueness, typename Rng, typename T, typename Pred >
+		[[nodiscard]] constexpr decltype(auto) binary_find_first_or_unique(Rng&& rng, T const& t, Pred predLessOrThreeWay) noexcept {
 			// The result of tc::binary_find_unique must be unambiguous. In general, this means that rng is strictly
 			// ordered. In some cases, it is convenient to allow multiple occurrences of the same item in
 			// rng, which is not a problem as long as these items are not searched for.
 
 			// preserve order of arguments for 3way predicates
-			auto const c_b3way = tc::is_comparison_category<decltype(predLessOr3way(tc::front(rng), t))>; // tc_static_auto_constexpr_capture causes ICE
-			auto it=[&]() noexcept {
-				if constexpr(c_b3way) {
-					_ASSERTDEBUG( tc::is_sorted(rng, tc::lessfrom3way(std::ref(predLessOr3way))) );
-					return tc::lower_bound<tc::return_border>( rng, t, tc::lessfrom3way(std::ref(predLessOr3way)) );
-				} else {
-					_ASSERTDEBUG( tc::is_sorted(rng, predLessOr3way) );
-					return tc::lower_bound<tc::return_border>( rng, t, std::ref(predLessOr3way) );
-				}
-			}();
+			using ElementT = decltype(*tc::begin(rng));
+			static auto constexpr c_bThreeWay = tc::is_comparison_category<decltype(predLessOrThreeWay(*tc::begin(rng), t))>;
+			auto const less = binary_find_first_or_unique_adl::as_less<c_bThreeWay>(predLessOrThreeWay);
+			if constexpr(tc::invocable<Pred, ElementT, ElementT>) {
+				_ASSERTDEBUG( tc::is_sorted(rng, less) );
+			}
+			auto it=tc::lower_bound<tc::return_border, checks>(rng, t, less);
 			if( it==tc::end( rng ) ) {
 				return RangeReturn::pack_no_element(tc_move_if_owned(rng));
 			} else {
-				auto const Greater = [&](auto const& elem) noexcept {
-					if constexpr(c_b3way) {
-						return std::is_gt(predLessOr3way(elem, t));
-					} else {
-						return predLessOr3way(t, elem);
-					}
-				};
-				auto && ref=*it;
-				if (Greater(tc::as_const(ref))) {
+				decltype(auto) ref=*it;
+				auto const greater = binary_find_first_or_unique_adl::as_greater<c_bThreeWay>(predLessOrThreeWay);
+				if (greater(tc::as_const(ref), t)) {
 					return RangeReturn::pack_no_element(tc_move_if_owned(rng));
 				} else {
-#ifdef _CHECKS
+#ifdef TC_CHECKS
 					if constexpr(c_bAssertUniqueness) {
-						auto itNext = tc_modified(it, ++_);
-						_ASSERT( tc::end(rng)==itNext || Greater(tc::as_const(*itNext)));
+						auto itNext = tc::next(it);
+						_ASSERT( tc::end(rng)==itNext || greater(tc::as_const(*itNext), t));
 					}
 #endif
 					return RangeReturn::pack_element(it,tc_move_if_owned(rng),tc_move_if_owned(ref));
@@ -892,24 +832,24 @@ namespace tc {
 		}
 	}
 	
-	template< typename RangeReturn, typename Rng, typename T, typename Pred >
-	[[nodiscard]] decltype(auto) binary_find_unique(Rng&& rng, T const& t, Pred predLessOr3way) noexcept {
-		return binary_find_first_or_unique_adl::binary_find_first_or_unique<RangeReturn, /*c_bAssertUniqueness*/ true>(tc_move_if_owned(rng), t, tc_move(predLessOr3way));
+	template< typename RangeReturn, tc::checks checks = tc::checks_default, typename Rng, typename T, typename Pred >
+	[[nodiscard]] constexpr decltype(auto) binary_find_unique(Rng&& rng, T const& t, Pred predLessOrThreeWay) noexcept {
+		return binary_find_first_or_unique_adl::binary_find_first_or_unique<RangeReturn, checks, /*c_bAssertUniqueness*/ true>(tc_move_if_owned(rng), t, tc_move(predLessOrThreeWay));
 	}
 	
-	template< typename RangeReturn, typename Rng, typename T >
-	[[nodiscard]] decltype(auto) binary_find_unique(Rng&& rng, T const& t) noexcept {
-		return tc::binary_find_unique<RangeReturn>( tc_move_if_owned(rng), t, tc::fn_less() );
+	template< typename RangeReturn, tc::checks checks = tc::checks_default, typename Rng, typename T >
+	[[nodiscard]] constexpr decltype(auto) binary_find_unique(Rng&& rng, T const& t) noexcept {
+		return tc::binary_find_unique<RangeReturn, checks>( tc_move_if_owned(rng), t, tc::fn_less() );
 	}
 
-	template< typename RangeReturn, typename Rng, typename T, typename Pred >
-	[[nodiscard]] decltype(auto) binary_find_first(Rng&& rng, T const& t, Pred predLessOr3way) noexcept {
-		return binary_find_first_or_unique_adl::binary_find_first_or_unique<RangeReturn, /*c_bAssertUniqueness*/ false>(tc_move_if_owned(rng), t, tc_move(predLessOr3way));
+	template< typename RangeReturn, tc::checks checks = tc::checks_default, typename Rng, typename T, typename Pred >
+	[[nodiscard]] constexpr decltype(auto) binary_find_first(Rng&& rng, T const& t, Pred predLessOrThreeWay) noexcept {
+		return binary_find_first_or_unique_adl::binary_find_first_or_unique<RangeReturn, checks, /*c_bAssertUniqueness*/ false>(tc_move_if_owned(rng), t, tc_move(predLessOrThreeWay));
 	}
 
-	template< typename RangeReturn, typename Rng, typename T >
-	[[nodiscard]] decltype(auto) binary_find_first(Rng&& rng, T const& t) noexcept {
-		return tc::binary_find_first<RangeReturn>( tc_move_if_owned(rng), t, tc::fn_less() );
+	template< typename RangeReturn, tc::checks checks = tc::checks_default, typename Rng, typename T >
+	[[nodiscard]] constexpr decltype(auto) binary_find_first(Rng&& rng, T const& t) noexcept {
+		return tc::binary_find_first<RangeReturn, checks>( tc_move_if_owned(rng), t, tc::fn_less() );
 	}
 
 	// would be cleaner to search on the distance metric (starting with lower_bound(rng,0)),
@@ -920,44 +860,44 @@ namespace tc {
 		if( tc::begin(rng)==it ) {
 			return it;
 		} else if( tc::end(rng)==it ) {
-			return tc_modified(it, --_);
+			return tc::prev(it);
 		} else {
-			auto itPrior = tc_modified(it, --_);
+			auto itPrior = tc::prev(it);
 			return (t - *itPrior) < (*it - t) ? itPrior : it;
 		}
 	}
 
 	template< typename RngA, typename RngB, typename Comp, typename FuncElementA, typename FuncElementB, typename FuncElementBoth > 
 	auto interleave_may_remove_current_iterator(RngA&& rngA, RngB&& rngB, Comp comp, FuncElementA fnElementA, FuncElementB fnElementB, FuncElementBoth fnElementBoth) noexcept -> tc::common_type_t<
-		decltype(tc::continue_if_not_break(fnElementA, tc::begin(rngA), tc::begin(rngB))),
-		decltype(tc::continue_if_not_break(fnElementB, tc::begin(rngA), tc::begin(rngB))),
-		decltype(tc::continue_if_not_break(fnElementBoth, tc::begin(rngA), tc::begin(rngB)))
+		decltype(tc::yield(fnElementA, tc::begin(rngA), tc::begin(rngB))),
+		decltype(tc::yield(fnElementB, tc::begin(rngA), tc::begin(rngB))),
+		decltype(tc::yield(fnElementBoth, tc::begin(rngA), tc::begin(rngB)))
 	> {
-		auto itA=tc::begin(rngA);
-		auto itEndA=tc::end(rngA);
-		auto itB=tc::begin(rngB);
-		auto itEndB=tc::end(rngB);
+		auto itA = tc::begin(rngA);
+		auto const itEndA = tc::end(rngA);
+		auto itB = tc::begin(rngB);
+		auto const itEndB = tc::end(rngB);
 		if( itA==itEndA ) goto endA;
 		if( itB==itEndB ) goto endB;
 		for(;;) {
 			if(tc_auto_cref(order, comp( tc::as_const(*itA), tc::as_const(*itB) )); std::is_lt(order)) {
-				tc_return_if_break(tc::continue_if_not_break(fnElementA, itA++, itB))
+				tc_return_if_break(tc::yield(fnElementA, itA++, itB))
 				if( itA==itEndA ) goto endA;
-			} else if(tc::is_eq(order)) {
-				tc_return_if_break(tc::continue_if_not_break(fnElementBoth, itA++, itB++))
+			} else if(std::is_eq(order)) {
+				tc_return_if_break(tc::yield(fnElementBoth, itA++, itB++))
 				if( itA==itEndA ) goto endA;
 				if( itB==itEndB ) goto endB;
 			} else {
 				_ASSERTDEBUG(std::is_gt(order));
-				tc_return_if_break(tc::continue_if_not_break(fnElementB, itA, itB++))
+				tc_return_if_break(tc::yield(fnElementB, itA, itB++))
 				if( itB==itEndB ) goto endB;
 			}
 		}
 	endB:
-		while (itA != itEndA) tc_return_if_break(tc::continue_if_not_break(fnElementA, itA++, itEndB))
+		while (itA != itEndA) tc_return_if_break(tc::yield(fnElementA, itA++, itEndB))
 		tc_return_cast(tc::continue_);
 	endA:
-		while(itB != itEndB) tc_return_if_break(tc::continue_if_not_break(fnElementB, itEndA, itB++))
+		while(itB != itEndB) tc_return_if_break(tc::yield(fnElementB, itEndA, itB++))
 		tc_return_cast(tc::continue_);
 	}
 
@@ -971,9 +911,9 @@ namespace tc {
 	}
 
 	namespace interleave_2_detail {
-		DEFINE_TAG_TYPE(lhs_tag)
-		DEFINE_TAG_TYPE(rhs_tag)
-		DEFINE_TAG_TYPE(lhsrhs_tag)
+		TC_DEFINE_TAG_TYPE(lhs_tag)
+		TC_DEFINE_TAG_TYPE(rhs_tag)
+		TC_DEFINE_TAG_TYPE(lhsrhs_tag)
 
 		namespace no_adl {
 			// MSVC (from 15.8 to 17.0.2) sometimes crashes when this is inlined as a lambda in interleave_2.
@@ -981,28 +921,33 @@ namespace tc {
 			struct interleave_2_sink {
 				tc::iterator_t<RngRhs>& m_itrhs;
 				tc::sentinel_t<RngRhs> const& m_endrhs;
-				Comp const m_comp;
+				TC_NO_UNIQUE_ADDRESS Comp const m_comp;
 				Sink const& m_sink;
 
 				template<typename Lhs>
-				constexpr auto operator()(Lhs&& lhs) const& MAYTHROW -> tc::common_type_t<
-					decltype(tc::continue_if_not_break(m_sink, lhs_tag, std::declval<Lhs>())),
-					decltype(tc::continue_if_not_break(m_sink, rhs_tag, *m_itrhs)),
-					decltype(tc::continue_if_not_break(m_sink, lhsrhs_tag, std::declval<Lhs>(), *m_itrhs)),
+				constexpr auto operator()(Lhs&& lhs) const& noexcept(
+					noexcept(tc::yield(m_sink, lhs_tag, std::declval<Lhs>())) &&
+					noexcept(tc_invoke(m_comp, tc::as_const(lhs), tc::as_const(*m_itrhs))) &&
+					noexcept(tc::yield(m_sink, rhs_tag, *m_itrhs)) &&
+					noexcept(tc::yield(m_sink, lhsrhs_tag, std::declval<Lhs>(), *m_itrhs))
+				) -> tc::common_type_t<
+					decltype(tc::yield(m_sink, lhs_tag, std::declval<Lhs>())),
+					decltype(tc::yield(m_sink, rhs_tag, *m_itrhs)),
+					decltype(tc::yield(m_sink, lhsrhs_tag, std::declval<Lhs>(), *m_itrhs)),
 					tc::constant<tc::continue_>
 				> {
 					for (;;) {
 						if( m_itrhs == m_endrhs ) {
-							return tc::continue_if_not_break(m_sink, lhs_tag, tc_move_if_owned(lhs));
+							return tc::yield(m_sink, lhs_tag, tc_move_if_owned(lhs));
 						} else {
 							decltype(auto) rhs = *m_itrhs;
 							if(auto const order=tc_invoke(m_comp, tc::as_const(lhs), tc::as_const(rhs) ); std::is_lt(order)) {
-								return tc::continue_if_not_break(m_sink, lhs_tag, tc_move_if_owned(lhs));
+								return tc::yield(m_sink, lhs_tag, tc_move_if_owned(lhs));
 							} else if (std::is_gt(order)) {
-								tc_return_if_break(tc::continue_if_not_break(m_sink, rhs_tag, tc_move_if_owned(rhs)))
+								tc_return_if_break(tc::yield(m_sink, rhs_tag, tc_move_if_owned(rhs)))
 								++m_itrhs;
 							} else {
-								tc_return_if_break(tc::continue_if_not_break(m_sink, lhsrhs_tag, tc_move_if_owned(lhs), tc_move_if_owned(rhs)))
+								tc_return_if_break(tc::yield(m_sink, lhsrhs_tag, tc_move_if_owned(lhs), tc_move_if_owned(rhs)))
 								++m_itrhs;
 								return tc::constant<tc::continue_>();
 							}
@@ -1026,7 +971,7 @@ namespace tc {
 
 			template<typename Sink>
 			struct SExchangedRangeSink { // MSVC workaround: not a lambda for shorter symbol names
-				Sink const m_sink;
+				TC_NO_UNIQUE_ADDRESS Sink const m_sink;
 				template<typename Rhs>
 				constexpr auto operator()(lhs_tag_t, Rhs&& rhs) const& return_decltype_MAYTHROW( tc_invoke(m_sink, rhs_tag, tc_move_if_owned(rhs)) )
 				template<typename Lhs>
@@ -1037,18 +982,22 @@ namespace tc {
 
 			template<typename Comp>
 			struct SExchangedRangeComp { // MSVC workaround: not a lambda for shorter symbol names
-				Comp const m_comp;
-				constexpr auto operator()(auto const& rhs, auto const& lhs) const& MAYTHROW {
-					return tc::negate(tc_invoke(m_comp, lhs, rhs));
-				}
+				TC_NO_UNIQUE_ADDRESS Comp const m_comp;
+				constexpr auto operator()(auto const& rhs, auto const& lhs) const& return_MAYTHROW(
+					tc::negate(tc_invoke(m_comp, lhs, rhs))
+				)
 			};
 		}
 
-		template< typename RngLhs, tc::range_with_iterators RngRhs, typename Comp, typename Sink>
-			requires tc::prefers_for_each<RngLhs> || (!tc::prefers_for_each<RngRhs>)
-		constexpr auto internal_interleave_2(RngLhs&& rnglhs, RngRhs&& rngrhs, Comp&& comp, Sink const sink) MAYTHROW {
-			auto itrhs=tc::begin(rngrhs);
-			auto endrhs=tc::end(rngrhs);
+		template< typename RngLhs, typename RngRhs, typename Comp, typename Sink>
+			requires (0 == tc::select_generator_index<RngLhs, RngRhs>())
+		constexpr auto internal_interleave_2(RngLhs&& rnglhs, RngRhs&& rngrhs, Comp&& comp, Sink const sink) noexcept(
+			tc::nothrow_traversable<RngRhs&> &&
+			noexcept(tc::for_each(rnglhs, no_adl::interleave_2_sink<RngRhs, decay_t<Comp>, Sink>{tc::as_lvalue(tc::begin(rngrhs)), tc::end(rngrhs), std::declval<Comp>(), sink})) &&
+			noexcept(tc::yield(sink, rhs_tag, *tc::as_lvalue(tc::begin(rngrhs))))
+		) {
+			auto itrhs = tc::begin(rngrhs);
+			auto const endrhs = tc::end(rngrhs);
 
 			tc_return_if_break(tc::for_each(
 				rnglhs,
@@ -1056,7 +1005,7 @@ namespace tc {
 			));
 
 			while (itrhs != endrhs) {
-				tc_return_if_break(tc::continue_if_not_break(sink, rhs_tag, *itrhs))
+				tc_return_if_break(tc::yield(sink, rhs_tag, *itrhs))
 				++itrhs;
 			}
 			return tc::implicit_cast<decltype(tc::for_each(rnglhs,
@@ -1064,21 +1013,21 @@ namespace tc {
 			))>(tc::constant<tc::continue_>());
 		}
 
-		template< tc::range_with_iterators RngLhs, tc::prefers_for_each RngRhs, typename Comp, typename Sink>
-			requires (!tc::prefers_for_each<RngLhs>)
-		constexpr auto internal_interleave_2(RngLhs&& rnglhs, RngRhs&& rngrhs, Comp&& comp, Sink&& sink) MAYTHROW {
-			return interleave_2_detail::internal_interleave_2(
+		template< typename RngLhs, typename RngRhs, typename Comp, typename Sink>
+			requires (1 == tc::select_generator_index<RngLhs, RngRhs>())
+		constexpr auto internal_interleave_2(RngLhs&& rnglhs, RngRhs&& rngrhs, Comp&& comp, Sink&& sink) return_MAYTHROW(
+			interleave_2_detail::internal_interleave_2(
 				tc_move_if_owned(rngrhs),
 				tc_move_if_owned(rnglhs),
 				no_adl::SExchangedRangeComp<tc::decay_t<Comp>>{tc_move_if_owned(comp)},
 				no_adl::SExchangedRangeSink<tc::decay_t<Sink>>{tc_move_if_owned(sink)}
-			);
-		}
+			)
+		)
 	}
 
 	template<typename SinkLhs, typename SinkRhs, typename SinkLhsRhs>
-	constexpr auto interleave_2(auto&& rnglhs, auto&& rngrhs, auto&& comp, SinkLhs&& sinklhs, SinkRhs&& sinkrhs, SinkLhsRhs&& sinklhsrhs) MAYTHROW  {
-		return interleave_2_detail::internal_interleave_2(
+	constexpr auto interleave_2(auto&& rnglhs, auto&& rngrhs, auto&& comp, SinkLhs&& sinklhs, SinkRhs&& sinkrhs, SinkLhsRhs&& sinklhsrhs) return_MAYTHROW(
+		interleave_2_detail::internal_interleave_2(
 			tc_move_if_owned(rnglhs),
 			tc_move_if_owned(rngrhs),
 			tc_move_if_owned(comp),
@@ -1087,132 +1036,102 @@ namespace tc {
 				tc_move_if_owned(sinkrhs),
 				tc_move_if_owned(sinklhsrhs)
 			}
-		);
-	}
+		)
+	)
 
 	namespace no_adl {
 		template<typename Compare>
 		struct SInterleaveImpl {
+		private:
 			tc::decay_t<Compare> m_compare;
 
-			bool HasBetterElement(bool* const, tc::unused) const& noexcept {
+			constexpr bool HasBetterElement(bool* const, tc::unused /*elemBest*/) const& noexcept {
 				return false;
 			}
 
-			template<
-				typename PairItItBest,
-				typename PairItIt0,
-				typename... Args
-			>
-			bool HasBetterElement(bool* const itb, PairItItBest const& argBest, PairItIt0 const& pairitit0, Args const&... args) const& noexcept {
-				if (pairitit0.first != pairitit0.second) {
-					if(tc_auto_cref(order, m_compare(tc::as_const(*argBest.first), tc::as_const(*pairitit0.first))); std::is_lt(order)) {
+			constexpr bool HasBetterElement(bool* const itb, auto const& elemBest, auto const& rng0, auto const&... rngs) const& noexcept {
+				if (tc_auto_cref(elemFront0, tc::front<tc::return_element_or_null>(rng0))) {
+					if(tc_auto_cref(order, m_compare(tc::as_const(*elemBest), tc::as_const(*elemFront0))); std::is_lt(order)) {
 						*itb = false;
-						return HasBetterElement(tc_modified(itb, ++_), argBest, args...);
-					} else if(tc::is_eq(order)) {
-						bool b = HasBetterElement(tc_modified(itb, ++_), argBest, args...);
+						return HasBetterElement(tc::next(itb), elemBest, rngs...);
+					} else if(std::is_eq(order)) {
+						bool b = HasBetterElement(tc::next(itb), elemBest, rngs...);
 						*itb = !b;
 						return b;
 					} else {
 						_ASSERTDEBUG(std::is_gt(order));
-						*itb = !HasBetterElement(tc_modified(itb, ++_), pairitit0, args...);
+						*itb = !HasBetterElement(tc::next(itb), elemFront0, rngs...);
 						return true;
 					}
 				} else {
 					*itb = false;
-					return HasBetterElement(tc_modified(itb, ++_), argBest, args...);
+					return HasBetterElement(tc::next(itb), elemBest, rngs...);
 				}
 			}
 
-			bool FindBest(bool* const) const& {
+		public:
+			constexpr bool FindBest(bool* const) const& noexcept {
 				return false;
 			}
 
-			template<
-				typename PairItIt0,
-				typename... Args
-			>
-			bool FindBest(bool* const itb, PairItIt0 const& pairitit0, Args const&... args) const& {
-				if (pairitit0.first != pairitit0.second) {
-					*itb = !HasBetterElement(tc_modified(itb, ++_), pairitit0, args...);
+			constexpr bool FindBest(bool* const itb, auto const& rng0, auto const&... rngs) const& noexcept {
+				if (tc_auto_cref(elemFront, tc::front<tc::return_element_or_null>(rng0))) {
+					*itb = !HasBetterElement(tc::next(itb), elemFront, rngs...);
 					return true;
 				} else {
 					*itb = false;
-					return FindBest(tc_modified(itb, ++_), args...);
+					return FindBest(tc::next(itb), rngs...);
 				}
 			}
 
-			SInterleaveImpl(Compare&& compare) noexcept
+			constexpr SInterleaveImpl(Compare&& compare) noexcept
 				: m_compare(tc_move_if_owned(compare))
 			{}
 
-			template<
-				typename Func,
-				std::size_t... I,
-				typename... PairItIt
-			>
-			tc::break_or_continue operator()(Func func, std::index_sequence<I...>, PairItIt... pairitit) const noexcept {
-				bool ab[sizeof...(PairItIt)];
+			template<std::size_t... I>
+			constexpr auto operator()(auto sink, std::index_sequence<I...>, auto&&... rng) const noexcept {
+				bool ab[sizeof...(rng)];
 
-				while (FindBest(tc::begin(ab), pairitit...)) {
-					tc_return_if_break(tc::continue_if_not_break(func, std::make_pair(pairitit.first, tc::at(ab, I))...  ));
+				while (FindBest(tc::begin(ab), rng...)) {
+					tc_return_if_break(tc::continue_if_not_break(sink, std::make_pair(tc::begin(rng), tc::at(ab, I))...));
 
-					([](auto& it, bool const b) noexcept {if (b) ++it;}(pairitit.first, tc::at(ab,I)), ...);
+					([&]() noexcept { if (tc::at(ab,I)) tc::drop_first_inplace(rng); }(), ...);
 				}
-				return tc::continue_;
+				return tc::implicit_cast<
+					decltype(tc::continue_if_not_break(sink, std::make_pair(tc::begin(rng), tc::at(ab, I))...))
+				>(tc::constant<tc::continue_>());
 			}
 		};
 	}
 
-	template<
-		typename Compare,
-		typename Func,
-		typename... Rng
-	>
-	tc::break_or_continue interleave_n(Compare&& compare, Func&& func, Rng&&... rng) noexcept {
-		return no_adl::SInterleaveImpl<Compare>(tc_move_if_owned(compare))(
-			tc_move_if_owned(func),
-			std::index_sequence_for<Rng...>(),
-			std::make_pair(
-				tc::begin(rng),
-				tc::end(rng)
-			)...
+	constexpr auto interleave_n(auto&& compare, auto&& sink, auto&&... rng) noexcept {
+		return no_adl::SInterleaveImpl<decltype(compare)>(tc_move_if_owned(compare))(
+			tc_move_if_owned(sink),
+			std::make_index_sequence<sizeof...(rng)>(),
+			tc::droppable(tc_move_if_owned(rng))...
 		);
 	}
 
-	template <typename RngRng>
-	[[nodiscard]] auto common_prefix(RngRng&& rngrng) noexcept {
+	[[nodiscard]] auto common_prefix(auto&& rngrng) noexcept {
 		auto&& rngFront = tc::front(rngrng);
 		return tc::accumulate(
 			tc::begin_next<tc::return_drop>(rngrng),
 			tc::take(tc_move_if_owned(rngFront), tc::end(rngFront)),
-			[&](auto& rngResult, auto const& rng) noexcept {
-				tc::take_inplace(rngResult, boost::mismatch(rngResult, rng).first);
+			[](auto& rngResult, auto const& rng) noexcept {
+				tc::take_inplace(rngResult, std::ranges::mismatch(rngResult, rng).in1);
 			}
 		);
 	}
 
 	template< typename T, typename Rng >
 	[[nodiscard]] auto make_variant_range_filter(Rng&& rng) noexcept {
-		return tc::transform( 
-			tc::filter( 
-				tc_move_if_owned(rng), 
-				tc_fn(std::holds_alternative<T>)
+		return tc::transform(
+			tc::filter(
+				tc_move_if_owned(rng),
+				tc_fn_raw(std::holds_alternative<T>)
 			),
-			tc_fn(tc::get<T>)
+			tc_fn_raw(tc::get<T>)
 		);
-	}
-
-	template< typename RangeReturn, typename Rng, typename T> requires (!RangeReturn::requires_iterator)
-	[[nodiscard]] constexpr decltype(auto) linear_at(Rng&& rng, T n) noexcept {
-		return tc::find_first_if<RangeReturn>(tc_move_if_owned(rng), [&](tc::unused) noexcept {
-			if(0==n) {
-				return true;
-			} else {
-				--n;
-				return false;
-			}
-		});
 	}
 
 	// Create an infinite range by repeatedly applying funcIterate to t
@@ -1220,32 +1139,29 @@ namespace tc {
 	auto iterate(T&& t, FuncIterate&& funcIterate) noexcept {
 		return tc::generator_range_output<tc::decay_t<T> const&>([funcIterate=tc::make_reference_or_value(tc_move_if_owned(funcIterate)),t_=tc::make_reference_or_value(tc_move_if_owned(t))](auto func) noexcept {
 			auto t = *t_;
-			tc_return_if_break(tc::continue_if_not_break(func,tc::as_const(t)))
+			tc_return_if_break(tc::yield(func,tc::as_const(t)))
 			for (;;) {
 				tc_invoke(*funcIterate, t);
-				tc_return_if_break(tc::continue_if_not_break(func,tc::as_const(t)))
+				tc_return_if_break(tc::yield(func,tc::as_const(t)))
 			}
 		});
 	}
 
-	template<typename RngSep, typename... Rngs>
-	decltype(auto) concat_nonempty_with_separator(RngSep&& rngSep, Rngs&&... rngs) noexcept {
+	[[nodiscard]] constexpr decltype(auto) concat_nonempty_with_separator(auto&& rngSep, auto&&... rngs) noexcept {
 		return tc::join_with_separator(
 			tc_move_if_owned(rngSep),
-			tc::filter(tc::make_range(tc_move_if_owned(rngs)...), std::not_fn(tc_fn(tc::empty)))
+			tc::filter(tc::make_range(tc_move_if_owned(rngs)...), tc::not_fn(tc_fn(tc::empty)))
 		);
 	}
 
 	template<typename RngSep, typename Rng0, typename... Rngs>
-	decltype(auto) concat_with_separator(RngSep&& rngSep, Rng0&& rng0, Rngs&&... rngs) noexcept {
+	[[nodiscard]] constexpr decltype(auto) concat_with_separator(RngSep&& rngSep, Rng0&& rng0, Rngs&&... rngs) noexcept {
 		return tc::concat(tc_move_if_owned(rng0), tc::concat(/*copy if needed*/tc::implicit_cast<RngSep>(rngSep), tc_move_if_owned(rngs))...);
 	}
 
-	template<typename Rng, typename Val>
-	void fill(Rng&& rng, Val const& value) noexcept {
-		tc::for_each(tc_move_if_owned(rng), [&](auto&& element) noexcept {
-			tc_move_if_owned(element) = value;
-		});
+	void fill(auto&& rng, auto const& value) MAYTHROW {
+		tc::for_each(tc_move_if_owned(rng), [&](auto&& element) return_void_MAYTHROW(
+			tc::assign(tc_move_if_owned(element), value)
+		));
 	}
-
 }

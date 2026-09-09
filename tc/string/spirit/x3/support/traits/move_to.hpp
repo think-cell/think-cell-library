@@ -20,6 +20,8 @@
 #include <boost/fusion/include/is_sequence.hpp>
 #include <utility>
 
+#include "../../../../../range/subrange.h"
+
 namespace boost { namespace spirit { namespace x3 { namespace traits
 {
 	template <typename Source, typename Dest>
@@ -187,6 +189,13 @@ namespace boost { namespace spirit { namespace x3 { namespace traits
 		move_to(Iterator first, Iterator last, boost::iterator_range<Iterator>& rng, range_attribute)
 		{
 			rng = {first, last};
+		}
+
+		template <typename Iterator, typename Rng>
+		inline void
+		move_to(Iterator first, Iterator last, Rng& rng, range_attribute)
+		{
+			rng = tc::slice(first, last);
 		}
 	}
 

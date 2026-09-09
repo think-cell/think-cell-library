@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -8,128 +7,90 @@
 
 #pragma once
 
-#include "../algorithm/element.h"
-
-// By default, boost uses long long as counting_iterator<int>::difference_type,
-// which generates C4244 level 1 compiler warnings when cast back to int.
-// Most pragmatically, difference_type should reflect the type of a-b, thus counting_iterator<int>::difference_type is int,
-// and counting_iterator<unsigned short (or anything else shorter than int)>::difference_type is int.
+#include "subrange.h"
 
 namespace tc {
+	namespace counting_iterator_detail {
+		template<typename T> requires (!std::is_integral<T>::value)
+		TC_DEBUGINLINE constexpr auto distance(T const& lhs, T const& rhs) return_requires_MAYTHROW(
+			rhs - lhs
+		)
+		template<typename T> requires std::is_integral<T>::value
+		TC_DEBUGINLINE constexpr auto distance(T const lhs, T const rhs) noexcept {
+			if constexpr(tc::is_signed<T>::value) {
+				return rhs - lhs;
+			} else {
+				return rhs < lhs ? -tc::as_signed(lhs - rhs) : tc::as_signed(rhs - lhs);
+			}
+		}
+
+		template<typename T>
+		using distance_t = decltype(counting_iterator_detail::distance(std::declval<T>(), std::declval<T>()));
+	}
 
 	namespace counting_iterator_adl {
-		
 		template<typename T>
-		struct delayed_iterator_difference_type {
-			using type = std::make_signed_t<decltype(std::declval<T>() - std::declval<T>())>;
-		};
-
-		TC_HAS_EXPR(decrement, (T), --std::declval<T&>());
-		TC_HAS_EXPR(subtract, (T), std::declval<T const&>() - std::declval<T const&>());
-
-		template<typename T>
-		struct counting_iterator
-			: iterator_facade<counting_iterator<T>>
+		struct counting_iterator : iterator_facade<counting_iterator<T>>
 		{
 			static_assert(tc::decayed<T>);
-
 		private:
-			using traversal = std::conditional_t<has_decrement<T>,
-				std::conditional_t<has_subtract<T>,
-					boost::iterators::random_access_traversal_tag,
-					boost::iterators::bidirectional_traversal_tag
-				>,
-				boost::iterators::forward_traversal_tag
-			>;
-
-			T value;
+			T m_value;
 
 		public:
-
-			// Non-random-access iterators might not be subtractable, but they still need a default difference_type, which is unrelated to subtraction.
-			using difference_type = typename std::conditional_t<
-				has_subtract<T>,
-				delayed_iterator_difference_type<T>,
-				std::type_identity<std::ptrdiff_t>
-			>::type;
-
-			using value_type = T;
-			using pointer = T const*;
-			using reference = T const&;
-			using iterator_category = typename boost::iterators::detail::iterator_facade_default_category<traversal, value_type, reference>::type;
-
-			constexpr counting_iterator(T value)
-				noexcept(std::is_nothrow_move_constructible<T>::value)
-				: value(tc_move(value)) {}
+			using difference_type = boost::mp11::mp_eval_or<std::ptrdiff_t, counting_iterator_detail::distance_t, T>;
+			static consteval bool c_bHasStashingElement() { return true; }
 
 			constexpr counting_iterator() = default;
 
-			constexpr T const* operator->() const& noexcept { return std::addressof(value); }
-			constexpr T const* operator->() const&& = delete; // && not required yet. Could return a tc::no_adl::iterator_facade_value_wrapper
+			TC_DEBUGINLINE constexpr counting_iterator(T value) noexcept(std::is_nothrow_move_constructible<T>::value)
+				: m_value(tc_move(value)) {}
 
-			constexpr T && operator*() && noexcept { return tc_move(value); }
-			constexpr T const& operator*() const& noexcept { return value; }
-			constexpr T const&& operator*() const&& noexcept { return tc_move_always_even_const(value); }
+			TC_DEBUGINLINE constexpr T const& operator*() const& noexcept { return m_value; }
+			TC_DEBUGINLINE constexpr T && operator*() && noexcept { return tc_move(m_value); }
+			TC_DEBUGINLINE constexpr T const&& operator*() const&& noexcept { return tc_move_always_even_const(m_value); }
 
-			template<typename U>
-			friend constexpr bool operator ==(counting_iterator<T> const& a, counting_iterator<U> const& b) return_MAYTHROW(
-				*a == *b
-			)
-
-			constexpr counting_iterator& operator++() noexcept(noexcept(
-				++value
-			)) requires requires { ++std::declval<T&>(); } {
-				++value;
-				return *this;
-			}
-
-			constexpr counting_iterator& operator--() noexcept(noexcept(
-				--value
-			)) requires requires { --std::declval<T&>(); } {
-				--value;
-				return *this;
-			}
-
-			// For iterator_facade.
-MODIFY_WARNINGS_BEGIN(((disable)(4244))) // conversion possibly loses data; e.g. if T is an integral type smaller than int (so difference_type is int).
-			template < ENABLE_SFINAE, tc::decay_t<decltype(std::declval<SFINAE_TYPE(T&)>() += std::declval<difference_type&>())>* = nullptr >
-			constexpr void advance(difference_type n) noexcept(noexcept(
-				value += n
-				)) {
-				value += n;
-			}
-MODIFY_WARNINGS_END
-
-			// iterator_facade's operator[] will not work for counting_iterator - it tries to return a dangling rvalue reference. This function returns by value.
-			template < ENABLE_SFINAE, tc::decay_t<decltype(std::declval<SFINAE_TYPE(counting_iterator &)>() += std::declval<difference_type &>())>* = nullptr >
-			constexpr auto operator[](SFINAE_TYPE(difference_type) index) const noexcept(
-				noexcept(std::declval<counting_iterator&>() += index)
-				&& std::is_nothrow_copy_constructible<counting_iterator>::value
-				&& std::is_nothrow_copy_constructible<T>::value
-			) {
+			// iterator_facade's operator[] is not implemented for stashing elements.
+			constexpr T operator[](difference_type const index) const
+				noexcept(noexcept(std::declval<counting_iterator&>() += index)
+					&& std::is_nothrow_copy_constructible<counting_iterator>::value
+					&& std::is_nothrow_copy_constructible<T>::value
+				)
+				requires requires(T& t) { t += index; }
+			{
 				auto it = *this;
 				it += index;
-				return *it;
+				return tc_move(it).m_value; // note that we return by value, and not a dangling reference to it.m_value
 			}
+
+			TC_DEBUGINLINE constexpr void advance(tc::constant<1>) & return_void_MAYTHROW(
+				++m_value
+			)
+			TC_DEBUGINLINE constexpr void advance(tc::constant<-1>) & return_void_specifier_MAYTHROW(
+				requires requires(T& t) { --t; },
+				--m_value
+			)
+
+			TC_DEBUGINLINE constexpr void advance(difference_type const n) return_void_specifier_MAYTHROW(
+				requires (!std::integral<T>) && requires(T &t) { t += n; },
+				m_value += n
+			)
+
+			TC_DEBUGINLINE constexpr void advance(difference_type const n) noexcept requires std::integral<T> {
+				m_value = tc::add(m_value, n);
+			}
+
+			template<typename U> requires std::same_as<T, U> && requires(T t) { counting_iterator_detail::distance(t, t); } || std::sized_sentinel_for<U, T>
+			TC_DEBUGINLINE constexpr auto distance_to(counting_iterator<U> const& sentinel) const& return_MAYTHROW(
+				counting_iterator_detail::distance(m_value, *sentinel)
+			)
 		};
 
-		template<typename T, std::enable_if_t<!std::is_unsigned<T>::value>* = nullptr>
-		constexpr auto operator -(counting_iterator<T> const& a, counting_iterator<T> const& b) return_decltype_NOEXCEPT( // NOEXCEPT() for e.g. counting_iterator<tc::iterator_t<tc::vector<T>>>
-			tc::as_signed(*a - *b)
-		)
-
-		template<typename T, std::enable_if_t<std::is_unsigned<T>::value>* = nullptr>
-		constexpr auto operator -(counting_iterator<T> const& a, counting_iterator<T> const& b) return_decltype_noexcept(
-			tc::as_signed(*a) - tc::as_signed(*b)
+		template<typename T, typename U> requires std::same_as<T, U> && requires(T t) { t == t; } || std::sentinel_for<T, U> || std::sentinel_for<U, T>
+		TC_DEBUGINLINE constexpr bool operator==(counting_iterator<T> const& lhs, counting_iterator<U> const& rhs) return_MAYTHROW(
+			*lhs == *rhs
 		)
 	}
-
 	using counting_iterator_adl::counting_iterator;
-
-	namespace no_adl {
-		template <typename T>
-		struct is_stashing_element<tc::counting_iterator<T>> : tc::constant<true> {};
-	}
 
 	template <typename Rng> requires tc::instance<tc::iterator_t<Rng>, tc::counting_iterator>
 	constexpr auto enable_borrowed_range<Rng> = true;
@@ -137,10 +98,10 @@ MODIFY_WARNINGS_END
 	template<typename TBegin, typename TEnd>
 	[[nodiscard]] constexpr auto iota(TBegin const& tBegin, TEnd const& tEnd) noexcept {
 		using T = tc::counting_iterator<tc::common_type_t<TBegin, TEnd> >;
-		if constexpr (std::convertible_to<typename boost::iterator_traversal<T>::type, boost::iterators::random_access_traversal_tag>) {
+		if constexpr (requires(T const& t) { t < t; }) {
 			_ASSERTE(!(static_cast<T>(tEnd) < static_cast<T>(tBegin)));
 		}
-		return tc::make_iterator_range(static_cast<T>(tBegin), static_cast<T>(tEnd));
+		return tc::slice(static_cast<T>(tBegin), static_cast<T>(tEnd));
 	}
 
 	namespace no_adl {
@@ -148,11 +109,10 @@ MODIFY_WARNINGS_END
 		struct is_iota_range_impl final: tc::constant<false> {};
 
 		template<typename T>
-		struct is_iota_range_impl<subrange<universal_range<tc::counting_iterator<T>>>> final: tc::constant<true> {
-			STATICASSERTSAME(decltype(tc::iota(std::declval<T>(), std::declval<T>())), subrange<universal_range<tc::counting_iterator<T>>>);
+		struct is_iota_range_impl<iterator_range<tc::counting_iterator<T>>> final: tc::constant<true> {
+			static_assert(std::same_as<decltype(tc::iota(std::declval<T>(), std::declval<T>())), iterator_range<tc::counting_iterator<T>>>);
 		};
 	}
-
 	template<typename Rng>
 	using is_iota_range = tc::no_adl::is_iota_range_impl<std::remove_cvref_t<Rng>>;
 
@@ -160,29 +120,51 @@ MODIFY_WARNINGS_END
 		template<typename Rng>
 		struct [[nodiscard]] range_of_elements {
 			template<typename Rhs>
-			constexpr range_of_elements(aggregate_tag_t, Rhs&& rhs) noexcept
+			TC_DEBUGINLINE constexpr range_of_elements(aggregate_tag_t, Rhs&& rhs) noexcept
 				: m_rng(aggregate_tag, tc_move_if_owned(rhs))
 			{}
 
-			constexpr auto begin() const&
-				return_MAYTHROW(tc::counting_iterator<tc::decay_t<decltype(tc::begin(*m_rng))>>(tc::begin(*m_rng)))
-			
-			constexpr auto end() const&
-				return_MAYTHROW(tc::counting_iterator<tc::decay_t<decltype(tc::end(*m_rng))>>(tc::end(*m_rng)))
-			
-			constexpr auto begin() &
+			TC_DEBUGINLINE constexpr auto begin() const&
 				return_MAYTHROW(tc::counting_iterator<tc::decay_t<decltype(tc::begin(*m_rng))>>(tc::begin(*m_rng)))
 
-			constexpr auto end() &
+			TC_DEBUGINLINE constexpr auto end() const&
 				return_MAYTHROW(tc::counting_iterator<tc::decay_t<decltype(tc::end(*m_rng))>>(tc::end(*m_rng)))
+
+			TC_DEBUGINLINE constexpr auto begin()&
+				return_MAYTHROW(tc::counting_iterator<tc::decay_t<decltype(tc::begin(*m_rng))>>(tc::begin(*m_rng)))
+
+			TC_DEBUGINLINE constexpr auto end()&
+				return_MAYTHROW(tc::counting_iterator<tc::decay_t<decltype(tc::end(*m_rng))>>(tc::end(*m_rng)))
+
+			TC_DEBUGINLINE constexpr auto size() const& return_specifier_MAYTHROW(
+				requires tc::has_size<Rng>,
+				tc::compute_range_adaptor_size<std::identity{}>(*this->m_rng)
+			)
 
 		private:
 			tc::reference_or_value<Rng> m_rng;
 		};
 	}
+	template <typename Rng>
+	constexpr auto enable_borrowed_range<no_adl::range_of_elements<Rng>> = tc::borrowed_range<Rng>;
+
 	template<typename Rng>
-	constexpr auto make_range_of_iterators(Rng&& rng)
+	TC_DEBUGINLINE constexpr auto make_range_of_iterators(Rng&& rng)
 		return_ctor_noexcept( no_adl::range_of_elements< Rng >, (aggregate_tag, tc_move_if_owned(rng)) )
+
+	namespace all_values_base_adl {
+		template<typename Enum>
+		struct TC_EMPTY_BASES all_values_base : tc::dense_map_view<tc::all_values<Enum>, Enum> {
+			static auto constexpr tc_provides_std_tuple_size = true;
+
+			template<std::size_t n>
+			[[nodiscard]] TC_DEBUGINLINE friend constexpr Enum get(tc::all_values<Enum> const&) noexcept {
+				Enum constexpr e = tc::at<tc::return_value>(tc::all_values<Enum>(), n); // return_reference is not constexpr for stashing iterators
+				return e;
+			}
+		};
+	}
+	using all_values_base_adl::all_values_base;
 
 	namespace no_adl {
 		template<auto Begin, decltype(Begin) End
@@ -191,22 +173,22 @@ MODIFY_WARNINGS_END
 #endif
 		>
 		struct [[nodiscard]] iota_range_constant {
-			static constexpr auto begin() noexcept {
+			TC_DEBUGINLINE static constexpr auto begin() noexcept {
 				return tc::counting_iterator(Begin);
 			}
-			static constexpr auto end() noexcept {
+			TC_DEBUGINLINE static constexpr auto end() noexcept {
 				return tc::counting_iterator(End);
 			}
 
-			static constexpr auto size() noexcept {
+			TC_DEBUGINLINE static constexpr auto size() noexcept {
 				return tc::least_uint_constant<tc::as_unsigned(End - Begin)>{};
 			}
 		};
 
-		template<typename Enum>
-		struct [[nodiscard]] all_values final : iota_range_constant<tc::contiguous_enum<Enum>::begin(), tc::contiguous_enum<Enum>::end()> {
-			static constexpr std::size_t index_of(Enum e) noexcept {
-				return e - tc::contiguous_enum<Enum>::begin();
+		template<tc::contiguous_enum_type Enum>
+		struct [[nodiscard]] all_values<Enum> final : iota_range_constant<tc::contiguous_enum<Enum>::begin(), tc::contiguous_enum<Enum>::end()>, tc::all_values_base<Enum> {
+			TC_DEBUGINLINE static constexpr auto index_of(Enum e) noexcept {
+				return TC_IF_DEBUG(tc::verify_valid_enum)(e) - tc::contiguous_enum<Enum>::begin();
 			}
 #ifdef _MSC_VER
 		private:
@@ -215,17 +197,19 @@ MODIFY_WARNINGS_END
 #endif
 		};
 
-		template <typename RangeReturn, IF_TC_CHECKS(typename CheckUnique,) typename Enum>
-		[[nodiscard]] constexpr decltype(auto) find_first_or_unique_impl(std::type_identity<RangeReturn>, IF_TC_CHECKS(CheckUnique bCheckUnique,) all_values<Enum> rng, Enum e) MAYTHROW {
+		template <typename RangeReturn, TC_IF_CHECKS(typename CheckUnique,) typename Enum>
+		[[nodiscard]] constexpr decltype(auto) find_first_or_unique_impl(std::type_identity<RangeReturn>, TC_IF_CHECKS(CheckUnique bCheckUnique,) all_values<Enum> rng, Enum e) MAYTHROW {
 			if constexpr( RangeReturn::requires_iterator ) {
-				return RangeReturn::pack_element(tc::begin(rng) + tc::explicit_cast<decltype(tc::end(rng) - tc::begin(rng))>(rng.index_of(e)), rng);
+				return RangeReturn::pack_element(tc::begin(rng) + tc::make<decltype(tc::end(rng) - tc::begin(rng))>(rng.index_of(e)), rng);
 			} else {
 				return RangeReturn::template pack_element<all_values>(e);
 			}
 		}
 	}
 	using no_adl::iota_range_constant;
-	using no_adl::all_values;
+
+	template<typename T>
+	concept all_values_type = requires { tc::all_values<std::remove_cv_t<T>>::begin(); };
 
 	template <typename Enum>
 	constexpr auto enable_borrowed_range<tc::all_values<Enum>> = true;
@@ -233,11 +217,36 @@ MODIFY_WARNINGS_END
 	template<typename Enum>
 	inline auto constexpr all_constants = tc::tuple_transform(
 		tc::index_sequence_as_tuple(std::make_index_sequence<tc::size(tc::all_values<Enum>())>()),
-		[](auto const constn) constexpr {
+		[](auto const constn) TC_CONSTEVAL noexcept {
 			return tc::constant<static_cast<Enum>(tc_at_nodebug(tc::all_values<Enum>(), constn()))>();
 		}
 	);
 
-	template<typename Derived, typename Counter>
-	using iota_range_adaptor = tc::index_range_adaptor<Derived, tc::no_adl::universal_range</*It*/tc::counting_iterator<Counter>>, tc::index_range_adaptor_flags::inherit_traversal>;
+	namespace iota_range_detail::no_adl {
+		// Just a type with begin/end, so the adaptor can infer an iterator type.
+		template<typename Counter>
+		struct counting_range {
+			template<typename It_ = tc::counting_iterator<Counter>>
+			constexpr tc::counting_iterator<Counter> begin() const& noexcept {
+				static_assert(tc::dependent_false<It_>::value, "counting_range::begin() does not exist");
+				return {};
+			}
+			template<typename It_ = tc::counting_iterator<Counter>>
+			constexpr tc::counting_iterator<Counter> end() const& noexcept {
+				static_assert(tc::dependent_false<It_>::value, "counting_range::end() does not exist");
+				return {};
+			}
+		};
+
+		// It used to be an alias template, but then we can't use it with tc::instance_or_derived because of compiler error
+		// C2210: pack expansions cannot be used as arguments to non-packed parameters in alias templates
+		template<typename Derived, typename Counter>
+		struct TC_EMPTY_BASES iota_range_adaptor : tc::index_range_adaptor<Derived, no_adl::counting_range<Counter>, tc::index_range_adaptor_flags::inherit_traversal> {
+			static consteval bool c_bHasStashingIndex() noexcept { return false; }
+		};
+	}
+	using iota_range_detail::no_adl::iota_range_adaptor;
+
+	template<tc::instance_or_derived<iota_range_adaptor> T>
+	constexpr auto enable_stable_index_on_move<T> = true;
 }

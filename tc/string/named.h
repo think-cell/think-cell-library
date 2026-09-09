@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -13,7 +12,7 @@
 
 namespace tc {
 	namespace no_adl {
-		template <tc::string_template_param strName, typename T>
+		template <tc::str_param strName, typename T>
 			requires tc::is_ascii_string_literal<strName>
 		struct named final {
 			T m_t;
@@ -22,14 +21,14 @@ namespace tc {
 		};
 	}
 
-	IS_INSTANCE_TRAIT(_str, ((tc::string_template_param)(str))((typename)(...)(T)), using arguments=boost::mp11::mp_list<T...>; static constexpr auto first_argument=str;)
+	TC_IS_INSTANCE_TRAIT(_str, ((tc::str_param)(str))((typename)(...)(T)), using arguments=boost::mp11::mp_list<T...>; static constexpr auto first_argument=str;)
 
 	template<typename T>
 	using is_named = tc::constant<tc::instance_str<std::remove_reference_t<T>, no_adl::named>>;
 
 	static_assert(is_named< no_adl::named<"test",int> >::value);
 
-	template<tc::string_template_param strName, typename T>
+	template<tc::str_param strName, typename T>
 	constexpr auto named(T&& t) return_ctor_MAYTHROW(
 		TC_FWD(no_adl::named<strName, std::remove_cv_t<T>>), {tc_move_if_owned(t)}
 	)

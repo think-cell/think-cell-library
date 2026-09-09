@@ -64,7 +64,7 @@ namespace boost { namespace spirit { namespace x3
 		template<typename Iterator, typename Context
 		  , typename RContext, typename Attribute>
 		bool parse(
-			Iterator& first, Iterator const& last
+			Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr) const
 		{
 			Iterator local_iterator = first;
@@ -92,7 +92,7 @@ namespace boost { namespace spirit { namespace x3
 
 	// Infinite loop tag type
 	struct inf_type {};
-	constexpr inf_type inf = inf_type();
+	inline constexpr inf_type inf = inf_type();
 
 	struct repeat_gen
 	{
@@ -141,7 +141,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 	};
 
-	constexpr auto repeat = repeat_gen{};
+	inline constexpr auto repeat = repeat_gen{};
 }}}
 
 namespace boost { namespace spirit { namespace x3 { namespace traits

@@ -45,7 +45,7 @@ namespace boost { namespace spirit { namespace x3
 		typedef value_type attribute_type;
 
 		static bool const has_attribute =
-			!std::is_same<unused_type, attribute_type>::value;
+			!std::same_as<unused_type, attribute_type>;
 		static bool const handles_container =
 			traits::is_container<attribute_type>::value;
 
@@ -152,13 +152,13 @@ namespace boost { namespace spirit { namespace x3
 		}
 
 		template <typename Iterator>
-		value_type* prefix_find(Iterator& first, Iterator const& last)
+		value_type* prefix_find(Iterator& first, auto const& last)
 		{
 			return lookup->find(first, last, case_compare<Encoding>());
 		}
 
 		template <typename Iterator>
-		value_type const* prefix_find(Iterator& first, Iterator const& last) const
+		value_type const* prefix_find(Iterator& first, auto const& last) const
 		{
 			return lookup->find(first, last, case_compare<Encoding>());
 		}
@@ -196,7 +196,7 @@ namespace boost { namespace spirit { namespace x3
 	public:
 
 		template <typename Iterator, typename Context, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, unused_type, Attribute& attr) const
 		{
 			x3::skip_over(first, last, context);
@@ -254,7 +254,7 @@ namespace boost { namespace spirit { namespace x3
 		{
 			template <typename Iterator>
 			remover const&
-			operator()(Iterator const& first, Iterator const& last) const
+			operator()(Iterator const& first, auto const& last) const
 			{
 				sym.lookup->remove(first, last);
 				return *this;

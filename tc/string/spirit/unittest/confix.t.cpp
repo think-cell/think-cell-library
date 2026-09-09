@@ -13,7 +13,7 @@
 #include "../x3/string.hpp"
 #include "../x3/directive/confix.hpp"
 
-UNITTESTDEF(x3_test_confix)
+TC_UNIT_TEST_DEFINE(x3_test_confix)
 {
 	namespace x3 = boost::spirit::x3;
 	using namespace spirit_test;

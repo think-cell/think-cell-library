@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -11,10 +10,6 @@
 
 #include "make_c_str.h"
 
-#ifdef TC_PRIVATE
-#include "Library/Internationalization/i18n_fwd.h"
-#endif
-
 static_assert(tc::has_c_str<std::string const&, char const>);
 static_assert(!tc::has_c_str<std::string const&, char>);
 static_assert(tc::has_c_str<std::string&, char const>);
@@ -26,8 +21,10 @@ static_assert(!tc::has_c_str<char const*, char>);
 static_assert(tc::has_c_str<char*, char const>);
 static_assert(tc::has_c_str<char*, char>);
 
+static_assert(!tc::safely_convertible_to<decltype(tc::make_c_str("false")), bool>);
+
 namespace {
-	template<typename Char1, typename Char2> requires std::is_same<Char1, Char2>::value
+	template<typename Char1, typename Char2> requires std::same_as<Char1, Char2>
 	bool check_make_c_str_fwd(Char1 const* str1, Char2 const* str2) noexcept {
 		return str1 == str2;
 	}
@@ -38,7 +35,7 @@ namespace {
 	}
 }
 
-UNITTESTDEF(make_c_str_fwd_test) {
+TC_UNIT_TEST_DEFINE(make_c_str_fwd_test) {
 	tc::string<char> str1("ab");
 	_ASSERT(check_make_c_str_fwd<char>(tc::make_c_str(str1), tc::as_c_str(str1)));
 	_ASSERT(!check_make_c_str_fwd<tc::char16>(tc::make_c_str(tc::convert_enc<tc::char16>(str1)), tc::as_c_str(str1)));
@@ -52,10 +49,6 @@ UNITTESTDEF(make_c_str_fwd_test) {
 	_ASSERT(check_make_c_str_fwd<char>(tc::make_c_str(ach4), tc::as_c_str(ach4)));
 	tc::span<char const> str5 = str1;
 	_ASSERT(!check_make_c_str_fwd<char>(tc::make_c_str(str5), tc::ptr_begin(str5)));
-#ifdef TC_PRIVATE
-	tc::uichar const* str6 = UISTR("ij");
-	_ASSERTEQUAL(TC_FWD(std::is_same<tc::uichar, char>::value), check_make_c_str_fwd<char>(tc::make_c_str(tc::convert_enc<char>(str6)), tc::as_c_str(str6)));
-#endif
 }
 
 namespace {
@@ -65,16 +58,13 @@ namespace {
 	}
 }
 
-UNITTESTDEF(make_c_str_test) {
+TC_UNIT_TEST_DEFINE(make_c_str_test) {
 	tc::string<char> str1("ab");
 	auto strLocal1 = tc::make_c_str(str1);
 	_ASSERT(check_make_c_str<char>(strLocal1, "ab"));
 	_ASSERT(check_make_c_str<char>(tc::make_c_str(tc::string<char>("cd")), "cd"));
 	auto strLocal3 = tc::make_c_str(tc::string<char>("ef"));
 	_ASSERT(check_make_c_str<char>(strLocal3, "ef"));
-#ifdef TC_PRIVATE
-	_ASSERT(check_make_c_str<tc::uichar>(tc::make_c_str<tc::uichar>(tc_ascii("ab"), tc_ascii("cd"), tc_ascii("ef")), tc::make_str<tc::uichar>("ab", "cd", "ef")));
-	_ASSERT(check_make_c_str<char>(tc::make_c_str<char>(tc_ascii("abcdef")), tc::explicit_cast<tc::string<char>>(UISTR("abcdef"))));
-#endif
+	tc::discard(tc::implicit_cast<void const*>(tc::make_c_str("0")));
+	tc::discard(tc::implicit_cast<void*>(tc::make_mutable_c_str("0")));
 }
-

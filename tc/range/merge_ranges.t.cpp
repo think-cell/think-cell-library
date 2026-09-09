@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -13,7 +12,7 @@
 #include "merge_ranges.h"
 #include "zip_range.h"
 
-UNITTESTDEF(merge_ranges_with_simple_usecase) {
+TC_STATIC_UNIT_TEST_DEFINE(merge_ranges_with_simple_usecase) {
 
 	tc::vector<tc::vector<int>> vecvecn;
 	tc::cont_emplace_back(vecvecn, tc::make_array(tc::aggregate_tag,1,3,5));
@@ -26,19 +25,19 @@ UNITTESTDEF(merge_ranges_with_simple_usecase) {
 			_ASSERTEQUAL(n, ++N);
 		}
 	);
-	_ASSERTEQUAL(5, N);
+	_ASSERTEQUAL(N, 5);
 }
 
 
-UNITTESTDEF(zip_range_adaptor_test) {
+TC_STATIC_UNIT_TEST_DEFINE(zip_range_adaptor_test) {
 	{
 		tc::vector<int> vecn{1,3,5};
 		tc::vector<int> vecn2{2,6,10};
 
 		auto rng = tc::zip(vecn,vecn2);
 
-		_ASSERTEQUAL(tc::get<0>(*tc::begin(rng)), 1);
-		_ASSERTEQUAL(std::addressof(tc::get<1>(*tc::begin(rng))),std::addressof(vecn2[0]));
+		_ASSERTEQUAL(tc::at<0>(*tc::begin(rng)), 1);
+		_ASSERTEQUAL(std::addressof(tc::at<1>(*tc::begin(rng))),std::addressof(vecn2[0]));
 
 		auto it = tc::begin(vecn);
 		auto it2 = tc::begin(vecn2);
@@ -72,7 +71,7 @@ UNITTESTDEF(zip_range_adaptor_test) {
 	_ASSERTEQUAL(N2,3);
 }
 
-UNITTESTDEF(merge_ranges_with_unique_range_2) {
+TC_IF_MSVC_WORKAROUND_ELSE(TC_UNIT_TEST_DEFINE, TC_STATIC_UNIT_TEST_DEFINE)(merge_ranges_with_unique_range_2) {
 	tc::vector<tc::vector<int>> vecvecn;
 	tc::cont_emplace_back(vecvecn, tc::make_array(tc::aggregate_tag,10));
 	tc::cont_emplace_back(vecvecn, tc::make_array(tc::aggregate_tag,1,1,3,3,3,5,5,5,5,11));
@@ -87,28 +86,23 @@ UNITTESTDEF(merge_ranges_with_unique_range_2) {
 	tc::cont_emplace_back(vecvecn2, tc::make_array(tc::aggregate_tag,113,114,115,116));
 	tc::cont_emplace_back(vecvecn2, tc::make_array(tc::aggregate_tag,117,118));
 
-	auto lesspred = tc::projected(tc::fn_less(), tc_fn(tc::get<0>));
+	auto lesspred = tc::projected(tc::fn_less(), tc_fn(tc::at<0>));
 
 	int n=0;
 	int nTotal=0;
-	int nCompares = 0;
 	tc::for_each(
 		tc::merge_many(
 			tc::transform(
 				tc::iota(0,5),
 				[&](int const n) noexcept {
 					return tc::ordered_unique_range(
-						tc::zip(
-							tc::all(vecvecn[n]),
-							tc::all(vecvecn2[n])
-						),
+						tc::zip(vecvecn[n], vecvecn2[n]),
 						lesspred
 					);
 				}
 			),
 			[&](auto const& lhs, auto const& rhs) {
-				++nCompares;
-				return tc::projected(lesspred, tc::fn_front())(lhs, rhs);
+				return tc::projected(lesspred, tc_fn(tc::front))(lhs, rhs);
 			}
 		),
 		[&](auto rng) noexcept {

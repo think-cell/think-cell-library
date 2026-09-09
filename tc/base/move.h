@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -11,7 +10,7 @@
 #include "fundamental.h"
 #include <type_traits>
 
-MODIFY_WARNINGS(((disable)(4521))) // '...' : multiple copy constructors specified (happens when two ctors, one with T const&, the other with T & parameter, are defined)
+tc_disable_warnings(((MSVC)(4521))) // '...' : multiple copy constructors specified (happens when two ctors, one with T const&, the other with T & parameter, are defined)
 
 namespace tc {
 	/////////////////////////////
@@ -33,7 +32,7 @@ namespace tc {
 	template<typename T>
 	using remove_rvalue_reference_t=typename tc::remove_rvalue_reference<T>::type;
 
-	constexpr bool is_id_expression(char const* const strExpr) noexcept {
+	TC_CLANG_WORKAROUND_CONSTEVAL bool is_id_expression(char const* const strExpr) noexcept {
 		for(auto it = strExpr; *it; ++it)
 			if(!('A' <= *it && *it <= 'Z') && !('a' <= *it && *it <= 'z') && !('0' <= *it && *it <= '9') && *it != '_' && *it != ':')
 				return false;
@@ -90,13 +89,13 @@ namespace tc::move_detail {
 
 // Implementing tc_move_always and tc_move_always_even_const as functions avoids workaround for MSVC.
 template<typename T>
-[[nodiscard]] constexpr std::remove_reference_t<T>&& tc_move_always(T&& t) noexcept { // same as std::move, but asserts on non-constness of argument
+[[nodiscard]] TC_DEBUGINLINE constexpr std::remove_reference_t<T>&& tc_move_always(T&& t) noexcept { // same as std::move, but asserts on non-constness of argument
 	static_assert(!std::is_const<std::remove_reference_t<T>>::value, "Cannot move out of const.");
 	return static_cast<std::remove_reference_t<T>&&>(t);
 }
 
 template<typename T>
-[[nodiscard]] constexpr std::remove_reference_t<T>&& tc_move_always_even_const(T&& t) noexcept {
+[[nodiscard]] TC_DEBUGINLINE constexpr std::remove_reference_t<T>&& tc_move_always_even_const(T&& t) noexcept {
 	return static_cast<std::remove_reference_t<T>&&>(t);
 }
 

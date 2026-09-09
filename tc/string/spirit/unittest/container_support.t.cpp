@@ -204,7 +204,7 @@ void test_string_support()
 	_ASSERT(test_attr("e1,e2,e2", cic_rule, container));
 }
 
-UNITTESTDEF(x3_test_container_support)
+TC_UNIT_TEST_DEFINE(x3_test_container_support)
 {
 	using x3::traits::is_associative;
 

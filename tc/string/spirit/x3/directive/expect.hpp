@@ -11,10 +11,6 @@
 #include "../core/parser.hpp"
 #include "../core/detail/parse_into_container.hpp"
 
-#include <boost/config.hpp> // for BOOST_SYMBOL_VISIBLE
-#include <boost/throw_exception.hpp>
-#include <stdexcept>
-
 namespace boost { namespace spirit { namespace x3
 {
 	namespace detail {
@@ -121,7 +117,7 @@ namespace boost { namespace spirit { namespace x3
 
 		template <typename Iterator, typename Context
 		  , typename RContext, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr) const
 		{
 			bool r = this->subject.parse(first, last, context, rcontext, attr);
@@ -147,7 +143,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 	};
 
-	constexpr auto expect = expect_gen{};
+	inline constexpr auto expect = expect_gen{};
 }}}
 
 namespace boost { namespace spirit { namespace x3 { namespace detail
@@ -159,7 +155,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		template <typename Iterator, typename Attribute>
 		static bool call(
 			expect_directive<Subject> const& parser
-		  , Iterator& first, Iterator const& last
+		  , Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr)
 		{
 			bool r = parse_into_container(

@@ -10,7 +10,7 @@
 #include <cstring>
 #include <iostream>
 
-UNITTESTDEF(x3_test_rule1)
+TC_UNIT_TEST_DEFINE(x3_test_rule1)
 {
 	using spirit_test::test_attr;
 	using spirit_test::test;

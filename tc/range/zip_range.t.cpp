@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -13,44 +12,45 @@
 
 namespace
 {
-	template<typename Rng, typename Traversal>
+	template<typename Rng, typename Concept>
 	struct traversal_override_adaptor
-		: tc::index_range_adaptor<traversal_override_adaptor<Rng, Traversal>, Rng&, tc::index_range_adaptor_flags::inherit_all>
+		: tc::index_range_adaptor<traversal_override_adaptor<Rng, Concept>, Rng&, tc::index_range_adaptor_flags::inherit_begin_end | tc::index_range_adaptor_flags::inherit_dereference>
 	{
-		using this_type = traversal_override_adaptor;
+		TC_DEFINE_THIS_TYPE;
 		using base_ = typename traversal_override_adaptor::index_range_adaptor;
 		using tc_index = typename base_::tc_index;
 
-		traversal_override_adaptor(Rng& rng) : base_(tc::aggregate_tag, rng) {}
+		constexpr traversal_override_adaptor(Rng& rng) : base_(tc::aggregate_tag, rng) {}
 
-		STATIC_FINAL(decrement_index)(tc_index& idx) const& MAYTHROW
-			requires tc::has_decrement_index<Rng>
-				&& boost::iterators::detail::is_traversal_at_least<Traversal, boost::iterators::bidirectional_traversal_tag>::value
+		TC_STATIC_FINAL_MOD(constexpr, increment_index)(tc_index& idx) const& MAYTHROW {
+			tc::increment_index(this->base_range(), idx);
+		}
+
+		TC_STATIC_FINAL_MOD(constexpr, decrement_index)(tc_index& idx) const& MAYTHROW
+			requires tc::has_decrement_index<Rng> && std::derived_from<Concept, std::bidirectional_iterator_tag>
 		{
 			tc::decrement_index(this->base_range(), idx);
 		}
 
-		STATIC_FINAL_MOD(constexpr, advance_index)(tc_index& idx, typename boost::range_difference<Rng>::type d) const& MAYTHROW -> void
-			requires tc::has_advance_index<Rng>
-				&& boost::iterators::detail::is_traversal_at_least<Traversal, boost::iterators::random_access_traversal_tag>::value
+		TC_STATIC_FINAL_MOD(constexpr, advance_index)(tc_index& idx, tc::distance_to_index_t<Rng> const d) const& MAYTHROW -> void
+			requires tc::has_advance_index<Rng> && std::derived_from<Concept, std::random_access_iterator_tag>
 		{
 			tc::advance_index(this->base_range(),idx,d);
 		}
 
-		STATIC_FINAL_MOD(constexpr, distance_to_index)(tc_index const& idxLhs, tc_index const& idxRhs) const& noexcept
-			requires tc::has_distance_to_index<Rng>
-				&& boost::iterators::detail::is_traversal_at_least<Traversal, boost::iterators::random_access_traversal_tag>::value
+		TC_STATIC_FINAL_MOD(constexpr, distance_to_index)(tc_index const& idxLhs, tc_index const& idxRhs) const& noexcept
+			requires tc::has_distance_to_index<Rng> && std::derived_from<Concept, std::random_access_iterator_tag>
 		{
 			return tc::distance_to_index(this->base_range(),idxLhs,idxRhs);
 		}
 	};
 }
 
-UNITTESTDEF(zip_range_supported_ops) {
+TC_STATIC_UNIT_TEST_DEFINE(zip_range_supported_ops) {
 	tc::vector<int> data = { 1, 2, 3, 4, 5 };
 	tc::vector<float> dataf = { 1, 2, 3, 4, 5 };
-	auto data_fwd = traversal_override_adaptor<tc::vector<int>, boost::iterators::forward_traversal_tag>(data);
-	auto data_bidir = traversal_override_adaptor<tc::vector<int>, boost::iterators::bidirectional_traversal_tag>(data);
+	auto data_fwd = traversal_override_adaptor<tc::vector<int>, std::forward_iterator_tag>(data);
+	auto data_bidir = traversal_override_adaptor<tc::vector<int>, std::bidirectional_iterator_tag>(data);
 	auto data_gen = [&](auto sink) noexcept { return tc::for_each(data, sink); };
 
 	auto zip_ff = tc::zip(data_fwd, data_fwd);
@@ -98,26 +98,26 @@ UNITTESTDEF(zip_range_supported_ops) {
 	static_assert(!tc::range_with_iterators<decltype(zip_rfgf)>);
 }
 
-UNITTESTDEF(zip_range_difference_type) {
+TC_STATIC_UNIT_TEST_DEFINE(zip_range_difference_type) {
 	auto rngBigDiff = tc::iota(0, 2);
 	auto rngSmallDiff = tc::all_values<tc::lohi>();
 
-	using BigDiffType = boost::range_difference<decltype(rngBigDiff)>::type;
-	using SmallDiffType = boost::range_difference<decltype(rngSmallDiff)>::type;
+	using BigDiffType = tc::distance_to_index_t<decltype(rngBigDiff)>;
+	using SmallDiffType = tc::distance_to_index_t<decltype(rngSmallDiff)>;
 	// e.g. BigDiffType=int, SmallDiffType=signed char
 
 	// If these initial assertions fail, the test needs to be adjusted. Find two ranges with different difference_types
-	static_assert(!std::is_same<BigDiffType, SmallDiffType>::value);
+	static_assert(!std::same_as<BigDiffType, SmallDiffType>);
 	static_assert(sizeof(BigDiffType) > sizeof(SmallDiffType));
 
-	static_assert(std::is_same<boost::range_difference<decltype(tc::zip(rngBigDiff, rngBigDiff))>::type, BigDiffType>::value);
-	static_assert(std::is_same<boost::range_difference<decltype(tc::zip(rngBigDiff, rngSmallDiff))>::type, SmallDiffType>::value);
-	static_assert(std::is_same<boost::range_difference<decltype(tc::zip(rngSmallDiff, rngSmallDiff))>::type, SmallDiffType>::value);
+	static_assert(std::same_as<tc::distance_to_index_t<decltype(tc::zip(rngBigDiff, rngBigDiff))>, BigDiffType>);
+	static_assert(std::same_as<tc::distance_to_index_t<decltype(tc::zip(rngBigDiff, rngSmallDiff))>, SmallDiffType>);
+	static_assert(std::same_as<tc::distance_to_index_t<decltype(tc::zip(rngSmallDiff, rngSmallDiff))>, SmallDiffType>);
 }
 
-STATICASSERTSAME( TC_FWD(tc::range_value_t<decltype(tc::zip(std::declval<tc::vector<int>>(), std::declval<std::array<double,4>>()))>), TC_FWD(tc::tuple<int, double>) );
+static_assert(std::same_as<tc::range_value_t<decltype(tc::zip(std::declval<tc::vector<int>>(), std::declval<std::array<double,4>>()))>, tc::tuple<int, double>>);
 
-UNITTESTDEF(zip_range_sort_inplace) {
+TC_STATIC_UNIT_TEST_DEFINE(zip_range_sort_inplace) {
 	tc::vector<int> veci = {47,11,23};
 	tc::vector<double> vecf = {1,2,3};
 	tc::sort_inplace(tc::zip(veci, vecf));
@@ -129,19 +129,32 @@ UNITTESTDEF(zip_range_sort_inplace) {
 	_ASSERTEQUAL( tc::at(vecf, 2), 1 );
 }
 
-UNITTESTDEF(zip_range_range_output_t) {
+TC_STATIC_UNIT_TEST_DEFINE(zip_range_range_output_t) {
 	tc::vector<int> const vecn ={1, 2, 3};
 	tc::vector<double> vecf ={1.2, 2.2, 3.2};
 	auto const rngnf = tc::zip(vecn, vecf);
-	STATICASSERTSAME(tc::range_output_t<decltype(rngnf)>, TC_FWD(boost::mp11::mp_list<tc::tuple<int const&, double&>>));
-	STATICASSERTSAME(tc::range_value_t<decltype(rngnf)>, TC_FWD(tc::tuple<int, double>));
+	static_assert(std::same_as<tc::range_output_t<decltype((rngnf))>, boost::mp11::mp_list<tc::tuple<int const&, double&>>>);
+	static_assert(std::same_as<tc::range_value_t<decltype((rngnf))>, tc::tuple<int, double>>);
 
 	auto const rngch = tc::generator_range_output<char const&>([](auto sink) noexcept {
 		tc::for_each("abc", sink);
 	});
-	STATICASSERTSAME(tc::range_output_t<decltype(rngch)>, TC_FWD(boost::mp11::mp_list<char const&>));
+	static_assert(std::same_as<tc::range_output_t<decltype(rngch)>, boost::mp11::mp_list<char const&>>);
 	auto const rngnchf = tc::zip(vecn, rngch, vecf);
 
-	STATICASSERTSAME(tc::range_output_t<decltype(rngnchf)>, TC_FWD(boost::mp11::mp_list<tc::tuple<int const&, char const&, double&>>));
-	STATICASSERTSAME(tc::range_value_t<decltype(rngnchf)>, TC_FWD(tc::tuple<int, char, double>));
+	static_assert(std::same_as<tc::range_output_t<decltype((rngnchf))>, boost::mp11::mp_list<tc::tuple<int const&, char const&, double&>>>);
+	static_assert(std::same_as<tc::range_value_t<decltype((rngnchf))>, tc::tuple<int, char, double>>);
+}
+
+TC_STATIC_UNIT_TEST_DEFINE(enumerate_zip_range) {
+	tc::for_each(tc::enumerate(tc::zip(tc::iota(1, 3), tc::make_array(tc::aggregate_tag, 1, 3))), [](auto const nIdx, auto const n1, auto const n2) noexcept {
+		_ASSERTEQUAL(nIdx + n1, n2);
+	});
+
+	tc::for_each(tc::enumerate([](auto sink) noexcept {
+		tc_return_if_break(tc::yield(sink, 1, 1));
+		tc_return_if_break(tc::yield(sink, 2, 3));
+	}), [](auto const nIdx, auto const n1, auto const n2) noexcept {
+		_ASSERTEQUAL(nIdx + n1, n2);
+	});
 }

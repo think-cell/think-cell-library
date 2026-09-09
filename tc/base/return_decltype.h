@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -11,19 +10,35 @@
 #include "temporary.h"
 
 namespace tc {
-	#define return_MAYTHROW(...) noexcept(noexcept((__VA_ARGS__))) { \
+	#define code_return_MAYTHROW(code, ...) noexcept(noexcept(__VA_ARGS__)) { \
+		code; \
 		return (__VA_ARGS__); \
 	}
 
+	#define code_return_requires_MAYTHROW(code, ...) noexcept(noexcept(__VA_ARGS__)) requires requires { __VA_ARGS__; } { \
+		code; \
+		return (__VA_ARGS__); \
+	}
+
+	#define return_requires_MAYTHROW(...) code_return_requires_MAYTHROW(, __VA_ARGS__)
+
+	#define return_specifier_MAYTHROW(specifier, ...) noexcept(noexcept((__VA_ARGS__))) specifier { \
+		return (__VA_ARGS__); \
+	}
+
+	#define return_void_specifier_MAYTHROW(specifier, ...) noexcept(noexcept(__VA_ARGS__)) specifier { \
+		__VA_ARGS__; \
+	}
+
+	#define return_MAYTHROW(...) return_specifier_MAYTHROW(, __VA_ARGS__)
+	#define return_void_MAYTHROW(...) return_void_specifier_MAYTHROW(, __VA_ARGS__)
+
 	template<typename T>
-	using xvalue_decay_t = typename std::conditional_t<std::is_rvalue_reference<T>::value || tc::instance_tn<T, tc::temporary>,
-		tc::decay<T>,
-		std::type_identity<T>
-	>::type;
+	using xvalue_decay_t = boost::mp11::mp_eval_if_c<!std::is_rvalue_reference<T>::value && !tc::instance_ta<T, tc::temporary>, T, tc::decay_t, T>;
 
 	// helper function to decay rvalues when decltype cannot be used because of lambdas in the expression
 	template<typename T>
-	constexpr xvalue_decay_t<T&&> lvalue_or_decay(T&& t) noexcept {
+	TC_DEBUGINLINE constexpr xvalue_decay_t<T&&> lvalue_or_decay(T&& t) noexcept {
 		return tc_move_if_owned(t);
 	}
 
@@ -48,11 +63,8 @@ namespace tc {
 		return (__VA_ARGS__); \
 	}
 
-	// TODO C++20: When lambdas are allowed in unevaluated contexts, they will be allowed inside noexcept() expressions, and
-	// any usage of return_decltype_NOEXCEPT(XYZ) should be replaced with return_decltype_noexcept(NOEXCEPT(XYZ)), and
-	// we can remove NOEXCEPT_NO_LAMBDA
 	#define return_decltype_NOEXCEPT(...) noexcept -> tc::return_decltype_t<decltype((__VA_ARGS__))> { \
-		return NOEXCEPT_NO_LAMBDA(__VA_ARGS__); \
+		return NOEXCEPT(__VA_ARGS__); \
 	}
 
 	#define code_return_decltype(code, ...) -> tc::return_decltype_t<decltype((__VA_ARGS__))> { \
@@ -113,7 +125,7 @@ namespace tc {
 	}
 
 	#define return_ctor_NOEXCEPT(T, ...) noexcept -> T { \
-		return NOEXCEPT_NO_LAMBDA(T __VA_ARGS__) ; \
+		return NOEXCEPT(T __VA_ARGS__) ; \
 	}
 
 	#define code_return_ctor(code, T, ...) -> T { \
@@ -126,19 +138,19 @@ namespace tc {
 	namespace no_adl {
 		template <typename T>
 		struct auto_cref_impl final {
-			STATICASSERTSAME(std::remove_cv_t<T>, tc::decay_t<T>);
+			static_assert(std::is_object<T>::value);
 			using type = std::remove_cv_t<T> const;
 		};
 
 		template <typename T>
 		struct auto_cref_impl<T&&> final {
-			STATICASSERTSAME(std::remove_cv_t<T>, tc::decay_t<T>);
+			static_assert(std::is_object<T>::value);
 			using type = std::remove_cv_t<T> const;
 		};
 
 		template <typename T, unsigned Lifetime>
 		struct auto_cref_impl<tc::temporary<T, Lifetime>> final {
-			STATICASSERTSAME(std::remove_cv_t<T>, tc::decay_t<T>);
+			static_assert(std::is_object<T>::value);
 			using type = std::conditional_t<0 == Lifetime, std::remove_cv_t<T> const, tc::temporary<T const, Lifetime> const>; // if 0 < Lifetime, the underlying temporary object lives longer than the current function
 		};
 

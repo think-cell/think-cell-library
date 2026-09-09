@@ -52,7 +52,7 @@ namespace boost { namespace spirit { namespace x3
 	inline detail::default_parse_rule_result
 	parse_rule(
 		detail::rule_id<ID>
-	  , Iterator& first, Iterator const& last
+	  , Iterator& first, auto const& last
 	  , Context const& context, ActualAttribute& attr);
 }}}
 
@@ -64,7 +64,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 	{
 		context_debug(
 			char const* rule_name
-		  , Iterator const& first, Iterator const& last
+		  , Iterator const& first, auto const& last
 		  , Attribute const& attr
 		  , bool const& ok_parse //was parse successful?
 		  )
@@ -185,7 +185,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		  , typename RContext, typename ActualAttribute>
 		static bool parse_rhs_main(
 			RHS const& rhs
-		  , Iterator& first, Iterator const& last
+		  , Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, ActualAttribute& attr
 		  , mpl::false_)
 		{
@@ -226,7 +226,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		  , typename RContext, typename ActualAttribute>
 		static bool parse_rhs_main(
 			RHS const& rhs
-		  , Iterator& first, Iterator const& last
+		  , Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, ActualAttribute& attr
 		  , mpl::true_ /* on_error is found */)
 		{
@@ -258,7 +258,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		  , typename Context, typename RContext, typename ActualAttribute>
 		static bool parse_rhs_main(
 			RHS const& rhs
-		  , Iterator& first, Iterator const& last
+		  , Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, ActualAttribute& attr)
 		{
 			return parse_rhs_main(
@@ -271,7 +271,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		  , typename Context, typename RContext, typename ActualAttribute>
 		static bool parse_rhs(
 			RHS const& rhs
-		  , Iterator& first, Iterator const& last
+		  , Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, ActualAttribute& attr
 		  , mpl::false_)
 		{
@@ -282,7 +282,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		  , typename Context, typename RContext, typename ActualAttribute>
 		static bool parse_rhs(
 			RHS const& rhs
-		  , Iterator& first, Iterator const& last
+		  , Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, ActualAttribute& /* attr */
 		  , mpl::true_)
 		{
@@ -294,7 +294,7 @@ namespace boost { namespace spirit { namespace x3 { namespace detail
 		static bool call_rule_definition(
 			RHS const& rhs
 		  , char const* rule_name
-		  , Iterator& first, Iterator const& last
+		  , Iterator& first, auto const& last
 		  , Context const& context, ActualAttribute& attr
 		  , ExplicitAttrPropagation)
 		{

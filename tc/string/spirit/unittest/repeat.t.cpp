@@ -14,12 +14,10 @@
 #include <string>
 #include <vector>
 
-#if defined(__GNUC__) && (__GNUC__ >= 8)
 // https://gcc.gnu.org/bugzilla/show_bug.cgi?id=92539
-# pragma GCC diagnostic ignored "-Warray-bounds"
-#endif
+tc_disable_warnings(((GCC)(-Warray-bounds)))
 
-UNITTESTDEF(x3_test_repeat)
+TC_UNIT_TEST_DEFINE(x3_test_repeat)
 {
 	using spirit_test::test_attr;
 	using spirit_test::test;

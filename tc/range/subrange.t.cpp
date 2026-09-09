@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -21,30 +20,62 @@
 
 namespace {
 	// non-borrowed ranges are subranges
-	STATICASSERTSAME(tc::slice_t<std::string>, tc::no_adl::subrange<std::string>);
+	static_assert(std::same_as<tc::slice_t<std::string>, tc::no_adl::slice_range<std::string>>);
 	// borrowed range are iterator_ranges
-	STATICASSERTSAME(tc::slice_t<std::string&>, tc::iterator_range_t<std::string&>);
-	STATICASSERTSAME(tc::slice_t<std::string_view>, tc::iterator_range_t<std::string_view>);
-	STATICASSERTSAME(tc::slice_t<std::string_view&>, tc::iterator_range_t<std::string_view>);
+	static_assert(std::same_as<tc::slice_t<std::string&>, tc::no_adl::iterator_range<std::string::iterator>>);
+	static_assert(std::same_as<tc::slice_t<std::string_view>, tc::no_adl::iterator_range<std::string_view::iterator>>);
+	static_assert(std::same_as<tc::slice_t<std::string_view&>, tc::no_adl::iterator_range<std::string_view::iterator>>);
 	// unwrapping
-	STATICASSERTSAME(tc::slice_t<tc::no_adl::subrange<std::string>>, tc::no_adl::subrange<std::string>);
-	STATICASSERTSAME(tc::slice_t<tc::no_adl::subrange<std::string>&>, tc::iterator_range_t<std::string&>);
-	STATICASSERTSAME(tc::slice_t<tc::span<char const>>, tc::span<char const>);
-	STATICASSERTSAME(tc::slice_t<tc::span<char const>&>, tc::span<char const>);
+	static_assert(std::same_as<tc::slice_t<tc::no_adl::slice_range<std::string>>, tc::no_adl::slice_range<std::string>>);
+	static_assert(std::same_as<tc::slice_t<tc::no_adl::take_range<std::string>>, tc::no_adl::slice_range<std::string>>);
+	static_assert(std::same_as<tc::slice_t<tc::no_adl::drop_range<std::string>>, tc::no_adl::slice_range<std::string>>);
+	static_assert(std::same_as<tc::slice_t<tc::no_adl::slice_range<std::string>&>, tc::no_adl::iterator_range<std::string::iterator>>);
+	static_assert(std::same_as<tc::slice_t<tc::span<char const>>, tc::span<char const>>);
+	static_assert(std::same_as<tc::slice_t<tc::span<char const>&>, tc::span<char const>>);
 
+	// non-borrowed ranges are take subranges
+	static_assert(std::same_as<tc::take_t<std::array<char, 5>>, tc::no_adl::take_range<std::array<char, 5>>>); // std::string has optimized take
+	// borrowed ranges are iterator ranges
+	static_assert(std::same_as<tc::take_t<std::string&>, tc::no_adl::iterator_range<std::string::iterator>>);
+	static_assert(std::same_as<tc::take_t<std::string_view>, tc::no_adl::iterator_range<std::string_view::iterator>>);
+	static_assert(std::same_as<tc::take_t<std::string_view&>, tc::no_adl::iterator_range<std::string_view::iterator>>);
+	// unwrapping
+	static_assert(std::same_as<tc::take_t<tc::no_adl::slice_range<std::string>>, tc::no_adl::slice_range<std::string>>);
+	static_assert(std::same_as<tc::take_t<tc::no_adl::take_range<std::string>>, tc::no_adl::take_range<std::string>>);
+	static_assert(std::same_as<tc::take_t<tc::no_adl::drop_range<std::string>>, tc::no_adl::slice_range<std::string>>);
 
-	UNITTESTDEF( subrange_array ) {
+	// non-borrowed ranges are drop subranges
+	static_assert(std::same_as<tc::drop_t<std::array<char, 5>>, tc::no_adl::drop_range<std::array<char, 5>>>); // std::string has optimized drop
+	// borrowed ranges are iterator ranges
+	static_assert(std::same_as<tc::drop_t<std::string&>, tc::no_adl::iterator_range<std::string::iterator>>);
+	static_assert(std::same_as<tc::drop_t<std::string_view>, tc::no_adl::iterator_range<std::string_view::iterator>>);
+	static_assert(std::same_as<tc::drop_t<std::string_view&>, tc::no_adl::iterator_range<std::string_view::iterator>>);
+	// unwrapping
+	static_assert(std::same_as<tc::drop_t<tc::no_adl::slice_range<std::string>>, tc::no_adl::slice_range<std::string>>);
+	static_assert(std::same_as<tc::drop_t<tc::no_adl::take_range<std::string>>, tc::no_adl::slice_range<std::string>>);
+	static_assert(std::same_as<tc::drop_t<tc::no_adl::drop_range<std::string>>, tc::no_adl::drop_range<std::string>>);
+
+	// end sentinel
+	static_assert(std::same_as<decltype(tc::take(tc::as_c_str("abc"), tc::zero_termination_sentinel{})), const char*&&>);
+	static_assert(std::same_as<decltype(tc::drop(tc::as_c_str("abc"), tc::zero_termination_sentinel{})), tc::empty_range>);
+	static_assert(tc::empty_type<std::default_sentinel_t>, "optimization must also work for default_sentinel_t");
+
+	TC_STATIC_UNIT_TEST_DEFINE( subrange_array ) {
 
 		int arr[4] = {1,2,3,4};
-		auto arr_rng = tc::slice_by_interval(arr, tc::make_interval(1, 3));
+		auto arr_rng = tc::slice_by_interval(arr, tc::interval(1, 3));
 
-		void(tc::implicit_cast<tc::no_adl::subrange<tc::no_adl::universal_range<int *>>>(arr_rng));
-		void(tc::implicit_cast<tc::no_adl::subrange<tc::no_adl::universal_range<int const*>>>(arr_rng));
+		tc::discard(tc::implicit_cast<tc::no_adl::iterator_range<int*>>(arr_rng));
+		tc::discard(tc::implicit_cast<tc::no_adl::iterator_range<int const*>>(arr_rng));
 	}
 
 
-	UNITTESTDEF( const_subrange_char_ptr ) {
-		tc::no_adl::subrange<tc::no_adl::universal_range<char const*>>{"test"};
+	TC_STATIC_UNIT_TEST_DEFINE( const_subrange_char_ptr ) {
+		tc::no_adl::iterator_range<char const*> rng_common("test");
+		TC_TEST_RANGE_EQUAL(rng_common, "test");
+
+		tc::no_adl::iterator_range<char const*, tc::zero_termination_sentinel> rng_sentinel{tc::implicit_cast<char const*>("test")};
+		TC_TEST_RANGE_EQUAL(rng_sentinel, "test");
 	}
 
 	//-------------------------------------------------------------------------------------------------------------------------
@@ -55,95 +86,86 @@ namespace {
 	using SSRVI = tc::slice_t<tc::slice_t<tc::vector<int>&>>;
 	using CSSRVI = tc::slice_t<tc::slice_t<tc::vector<int> const&>>;
 
-	[[maybe_unused]] void ref_test(SRVI & rng) noexcept {
-		CSRVI const_rng(rng);
-		SRVI non_const_rng(rng);
-		UNUSED_TEST_VARIABLE(const_rng);
-		UNUSED_TEST_VARIABLE(non_const_rng);
-	}
+	static_assert(tc::safely_constructible_from<CSRVI, SRVI&>);
+	static_assert(tc::safely_constructible_from<SRVI, SRVI&>);
 
-	UNITTESTDEF( const_subrange ) {
+	TC_UNIT_TEST_DEFINE( const_subrange ) {
 		tc::vector<int> v;
-		auto srvi = tc::all(v);
-		auto csrvi = tc::all(tc::as_const(v));
+		auto srvi = tc::sliceable(v);
+		[[maybe_unused]] auto csrvi = tc::sliceable(tc::as_const(v));
 
-		(void) srvi;
-		(void) csrvi;
-
-		SRVI non_const_rng(srvi);
-		UNUSED_TEST_VARIABLE(non_const_rng);
-		CSRVI const_rng(srvi);
-		UNUSED_TEST_VARIABLE(const_rng);
+		[[maybe_unused]] SRVI non_const_rng(srvi);
+		[[maybe_unused]] CSRVI const_rng(srvi);
 	}
 
-	UNITTESTDEF( sub_subrange_rvalue ) {
+	TC_UNIT_TEST_DEFINE( sub_subrange_rvalue ) {
 
 		tc::vector<int> v;
 
-		auto srvi = tc::all(v);
-		auto csrvi = tc::all(tc::as_const(v));
+		auto srvi = tc::sliceable(v);
+		auto csrvi = tc::sliceable(tc::as_const(v));
 
-		auto ssrvi = tc::all(tc::all(v));
-		auto cssrvi = tc::all(tc::all(tc::as_const(v)));
+		auto ssrvi = tc::sliceable(tc::sliceable(v));
+		auto cssrvi = tc::sliceable(tc::sliceable(tc::as_const(v)));
 
-		STATICASSERTSAME(decltype(ssrvi), decltype(srvi), "Sub-sub-range does not flatten to sub-range (decltype)");
-		STATICASSERTSAME(decltype(cssrvi), decltype(csrvi), "const sub-sub-range does not flatten to const sub-range (decltype)");
+		static_assert(std::same_as<decltype(ssrvi), decltype(srvi)>, "Sub-sub-range does not flatten to sub-range (decltype)");
+		static_assert(std::same_as<decltype(cssrvi), decltype(csrvi)>, "const sub-sub-range does not flatten to const sub-range (decltype)");
 	}
 
-	UNITTESTDEF( sub_subrange_lvalue ) {
+	TC_UNIT_TEST_DEFINE( sub_subrange_lvalue ) {
 
 		tc::vector<int> v;
 
-		auto srvi = tc::all(v);
-		auto csrvi = tc::all(tc::as_const(v));
+		auto srvi = tc::sliceable(v);
+		auto csrvi = tc::sliceable(tc::as_const(v));
 
-		auto ssrvi = tc::all(srvi);
-		auto cssrvi = tc::all(csrvi);
+		auto ssrvi = tc::sliceable(srvi);
+		auto cssrvi = tc::sliceable(csrvi);
 
 		// sanity checks
-		STATICASSERTSAME(decltype(srvi), SRVI, "make_subrange_result gives wrong result");
-		STATICASSERTSAME(decltype(csrvi), CSRVI, "make_subrange_result gives wrong result");
-		STATICASSERTSAME(decltype(ssrvi), SSRVI, "make_subrange_result gives wrong result");
-		STATICASSERTSAME(decltype(cssrvi), CSSRVI, "make_subrange_result gives wrong result");
+		static_assert(std::same_as<decltype(srvi), SRVI>, "slice_t gives wrong result");
+		static_assert(std::same_as<decltype(csrvi), CSRVI>, "slice_t gives wrong result");
+		static_assert(std::same_as<decltype(ssrvi), SSRVI>, "slice_t gives wrong result");
+		static_assert(std::same_as<decltype(cssrvi), CSSRVI>, "slice_t gives wrong result");
 
 		// the actual test
-		STATICASSERTSAME(decltype(ssrvi), decltype(srvi), "Sub-sub-range does not flatten to sub-range");
-		STATICASSERTSAME(decltype(cssrvi), decltype(csrvi), "const sub-sub-range does not flatten to const sub-range");
+		static_assert(std::same_as<decltype(ssrvi), decltype(srvi)>, "Sub-sub-range does not flatten to sub-range");
+		static_assert(std::same_as<decltype(cssrvi), decltype(csrvi)>, "const sub-sub-range does not flatten to const sub-range");
 	}
 
-	UNITTESTDEF( sub_subrange_index ) {
+	TC_UNIT_TEST_DEFINE( sub_subrange_index ) {
 
-		TEST_init_hack(tc::vector, int, v, {1,2,3,4,5,6,7,8,9});
-		TEST_init_hack(tc::vector, int, exp36, {4,5,6});
+		tc_auto_cref(v, tc::make<tc::vector>(tc::iota(1, 10)));
+		tc_auto_cref(exp36, tc::make<tc::vector>(tc::iota(4, 7)));
 
-		auto sr = tc::all(v);
-		auto csr = tc::all(tc::as_const(v));
+		auto sr = tc::sliceable(v);
+		auto csr = tc::sliceable(tc::as_const(v));
 
 		// use range_difference to specify bounds
-		auto ssr1 = tc::slice_by_interval(sr, tc::make_interval(3, 6));
-		auto cssr1 = tc::slice_by_interval(csr, tc::make_interval(3, 6));
+		auto ssr1 = tc::slice_by_interval(sr, tc::interval(3, 6));
+		auto cssr1 = tc::slice_by_interval(csr, tc::interval(3, 6));
 
-		STATICASSERTSAME(decltype(ssr1), decltype(sr), "Sub-sub-range does not flatten to sub-range");
-		STATICASSERTSAME(decltype(cssr1), decltype(csr), "const sub-sub-range does not flatten to const sub-range");
+		static_assert(std::same_as<decltype(ssr1), decltype(sr)>, "Sub-sub-range does not flatten to sub-range");
+		static_assert(std::same_as<decltype(cssr1), decltype(csr)>, "const sub-sub-range does not flatten to const sub-range");
 
 	}
 
-	UNITTESTDEF(union_range_tests) {
-		TEST_RANGE_EQUAL(
-			tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3,4)),
+	TC_STATIC_UNIT_TEST_DEFINE(union_range_tests) {
+		TC_TEST_RANGE_EQUAL(
 			tc::union_range(
 				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,4)),
 				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 2,3))
-			)
+			),
+			tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3,4))
 		);
 
-		TEST_RANGE_EQUAL(
-			tc_as_constexpr(tc::make_array(tc::aggregate_tag, 4,3,2,1,0)),
+		TC_TEST_RANGE_EQUAL(
 			tc::union_range(
 				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 4,2,0)),
 				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 3,2,1)),
 				[](int const lhs, int const rhs) noexcept {return tc::compare(rhs,lhs);}
-			)
+			),
+			tc_as_constexpr(tc::make_array(tc::aggregate_tag, 4,3,2,1,0))
 		);
 
 		_ASSERTEQUAL(
@@ -163,7 +185,7 @@ namespace {
 				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,1,1,3,4,4,4))
 			);
 
-			TEST_RANGE_EQUAL(
+			TC_TEST_RANGE_EQUAL(
 				rng,
 				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,1,1,2,3,3,4,4,4,5))
 			);
@@ -171,8 +193,8 @@ namespace {
 			{
 				auto it = tc::lower_bound<tc::return_border>(rng,3);
 				_ASSERTEQUAL(*it,3);
-				_ASSERTEQUAL(*tc_modified(it, --_), 2);
-				_ASSERTEQUAL(*tc_modified(it, ++_), 3);
+				_ASSERTEQUAL(*tc::prev(it), 2);
+				_ASSERTEQUAL(*tc::next(it), 3);
 			}
 			{
 				auto it = tc::upper_bound<tc::return_border>(rng,1);
@@ -192,18 +214,18 @@ namespace {
 		}
 	}
 
-	UNITTESTDEF(union_range_generator) {
-		TEST_RANGE_EQUAL(
-			tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3,5,6)),
+	TC_STATIC_UNIT_TEST_DEFINE(union_range_generator) {
+		TC_TEST_RANGE_EQUAL(
 			tc::union_range(
 				[](auto sink) noexcept -> tc::break_or_continue {
-					tc_return_if_break(tc::continue_if_not_break(sink, 1))
-					tc_return_if_break(tc::continue_if_not_break(sink, 3))
-					tc_return_if_break(tc::continue_if_not_break(sink, 5))
+					tc_return_if_break(tc::yield(sink, 1))
+					tc_return_if_break(tc::yield(sink, 3))
+					tc_return_if_break(tc::yield(sink, 5))
 					return tc::continue_;
 				},
 				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 2,6))
-			)
+			),
+			tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3,5,6))
 		);
 
 		tc::vector<double> vecf = {1,3,5};
@@ -215,38 +237,38 @@ namespace {
 			[](double& d) noexcept {d += 0.1;}
 		);
 
-		TEST_RANGE_EQUAL(
-			tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1.1,3.1,5.1)),
-			vecf
+		TC_TEST_RANGE_EQUAL(
+			vecf,
+			tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1.1,3.1,5.1))
 		);
 	}
 
-	UNITTESTDEF(subrange_with_tranform) {
+	TC_STATIC_UNIT_TEST_DEFINE(subrange_with_tranform) {
 
 		tc::vector<int> vecn{1,2,3};
 		auto rgntrnsfn = tc::transform(vecn, [](int const n) noexcept {return n*n;});
 
-		TEST_RANGE_EQUAL(
+		TC_TEST_RANGE_EQUAL(
 			tc::slice(rgntrnsfn, tc::begin(rgntrnsfn), tc::end(rgntrnsfn)),
 			tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,4,9))
 		);
 
-		TEST_RANGE_EQUAL(
-			tc_as_constexpr(tc::make_array(tc::aggregate_tag,  1, 2, 3 )),
-			tc::untransform(tc::slice(rgntrnsfn, tc::begin(rgntrnsfn), tc::end(rgntrnsfn)))
+		TC_TEST_RANGE_EQUAL(
+			tc::untransform(tc::slice(rgntrnsfn, tc::begin(rgntrnsfn), tc::end(rgntrnsfn))),
+			tc_as_constexpr(tc::make_array(tc::aggregate_tag,  1, 2, 3 ))
 		);
 
-		TEST_RANGE_EQUAL(
-			tc::single(2),
-			tc::untransform(tc::equal_range(tc::transform(vecn, [](int const n) noexcept {return n*n; }), 4))
+		TC_TEST_RANGE_EQUAL(
+			tc::untransform(tc::equal_range(tc::transform(vecn, [](int const n) noexcept {return n*n; }), 4)),
+			tc::single(2)
 		);
 
 		{
 			auto rng = tc::transform(tc::filter(vecn, [](int const n) noexcept {return n<3;}), [](int const n) noexcept {return n*n; });
 
-			TEST_RANGE_EQUAL(
-				tc::single(2),
-				tc::untransform(tc::equal_range(rng, 4))
+			TC_TEST_RANGE_EQUAL(
+				tc::untransform(tc::equal_range(rng, 4)),
+				tc::single(2)
 			);
 		}
 
@@ -257,9 +279,9 @@ namespace {
 			_ASSERTEQUAL(std::addressof(*tc::begin(rng)), std::addressof(*tc::begin(vecn)));
 			static_assert(std::is_lvalue_reference<decltype(rng)>::value);
 			static_assert(!std::is_const<std::remove_reference_t<decltype(rng)>>::value);
-			TEST_RANGE_EQUAL(
-				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3)),
-				rng
+			TC_TEST_RANGE_EQUAL(
+				rng,
+				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3))
 			);
 		}
 
@@ -270,19 +292,19 @@ namespace {
 			_ASSERTEQUAL(std::addressof(*tc::begin(rng)), std::addressof(*tc::begin(vecn)));
 			static_assert(std::is_lvalue_reference<decltype((rng))>::value);
 			static_assert(std::is_const<std::remove_reference_t<decltype(rng)>>::value);
-			TEST_RANGE_EQUAL(
-				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3)),
-				rng
+			TC_TEST_RANGE_EQUAL(
+				rng,
+				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3))
 			);
 		}
 
 		{
 			// r-value transform with r-value range
 			auto rng = tc::untransform(tc::transform(tc::vector<int>{1, 2, 3}, [](int const n) noexcept {return n*n;}));
-			STATICASSERTSAME(decltype(rng),tc::vector<int>);
-			TEST_RANGE_EQUAL(
-				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3)),
-				rng
+			static_assert(std::same_as<decltype(rng),tc::vector<int>>);
+			TC_TEST_RANGE_EQUAL(
+				rng,
+				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3))
 			);
 		}
 
@@ -295,9 +317,9 @@ namespace {
 			_ASSERTEQUAL(std::addressof(*tc::begin(rng)), std::addressof(*tc::begin(vecn)));
 			static_assert(std::is_lvalue_reference<decltype(rng)>::value);
 			static_assert(!std::is_const<std::remove_reference_t<decltype(rng)>>::value);
-			TEST_RANGE_EQUAL(
-				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3)),
-				rng
+			TC_TEST_RANGE_EQUAL(
+				rng,
+				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3))
 			);
 		}
 
@@ -310,9 +332,9 @@ namespace {
 			_ASSERTEQUAL(std::addressof(*tc::begin(rng)), std::addressof(*tc::begin(vecn)));
 			static_assert(std::is_lvalue_reference<decltype(rng)>::value);
 			static_assert(std::is_const<std::remove_reference_t<decltype(rng)>>::value);
-			TEST_RANGE_EQUAL(
-				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3)),
-				rng
+			TC_TEST_RANGE_EQUAL(
+				rng,
+				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3))
 			);
 		}
 
@@ -325,9 +347,9 @@ namespace {
 			_ASSERTEQUAL(std::addressof(*tc::begin(rng)), std::addressof(*tc::begin(vecn)));
 			static_assert(std::is_lvalue_reference<decltype(rng)>::value);
 			static_assert(std::is_const<std::remove_reference_t<decltype(rng)>>::value);
-			TEST_RANGE_EQUAL(
-				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3)),
-				rng
+			TC_TEST_RANGE_EQUAL(
+				rng,
+				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3))
 			);
 		}
 
@@ -341,9 +363,9 @@ namespace {
 			);
 			static_assert(std::is_lvalue_reference<decltype(rng)>::value);
 			static_assert(!std::is_const<std::remove_reference_t<decltype(rng)>>::value);
-			TEST_RANGE_EQUAL(
-				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3)),
-				rng
+			TC_TEST_RANGE_EQUAL(
+				rng,
+				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3))
 			);
 		}
 		{
@@ -356,14 +378,14 @@ namespace {
 			);
 			static_assert(std::is_lvalue_reference<decltype(rng)>::value);
 			static_assert(std::is_const<std::remove_reference_t<decltype(rng)>>::value);
-			TEST_RANGE_EQUAL(
-				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3)),
-				rng
+			TC_TEST_RANGE_EQUAL(
+				rng,
+				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3))
 			);
 		}
 	}
 
-	UNITTESTDEF(Unique_Ranges) {
+	TC_STATIC_UNIT_TEST_DEFINE(Unique_Ranges) {
 		tc::vector<int> vecn{1,2,3,3,5,5,7};
 
 		{
@@ -380,7 +402,7 @@ namespace {
 				tc::for_each(
 					tc::adjacent_unique_range(vecn),
 					[&](auto const& subrng) noexcept {
-						TEST_RANGE_EQUAL(subrng, *it);
+						TC_TEST_RANGE_EQUAL(subrng, *it);
 						++it;
 					}
 				);
@@ -392,29 +414,16 @@ namespace {
 				tc::for_each(
 					tc::adjacent_unique_range(tc::as_const(vecn)),
 					[&](auto const& subrng) noexcept {
-						TEST_RANGE_EQUAL(subrng, *it);
+						TC_TEST_RANGE_EQUAL(subrng, *it);
 						++it;
 					}
 				);
 				_ASSERTEQUAL(tc::end(rngExpected), it);
 			}
-
-			{
-				auto it = tc::begin(rngExpected);
-				tc::for_each(
-				tc::adjacent_unique_range(vecn),
-					[&](auto const& subrng) noexcept {
-						TEST_RANGE_EQUAL(subrng, *it);
-						++it;
-					}
-				);
-				_ASSERTEQUAL(tc::end(rngExpected), it);
-			}
-
 		}
 
-		tc_static_auto_constexpr_lambda(Pred) = [](int const lhs, int const rhs) noexcept {
-			return std::abs(lhs-rhs) <=1;
+		static auto constexpr Pred = [](int const lhs, int const rhs) noexcept {
+			return tc::constexpr_abs(lhs-rhs) <=1;
 		};
 
 		{
@@ -428,7 +437,7 @@ namespace {
 			tc::for_each(
 				tc::front_unique_range(vecn, Pred),
 				[&](auto const& subrng) noexcept {
-					TEST_RANGE_EQUAL(subrng, *it);
+					TC_TEST_RANGE_EQUAL(subrng, *it);
 					++it;
 				}
 			);
@@ -445,7 +454,7 @@ namespace {
 			tc::for_each(
 				tc::adjacent_unique_range(vecn, Pred),
 				[&](auto const& subrng) noexcept {
-					TEST_RANGE_EQUAL(subrng, *it);
+					TC_TEST_RANGE_EQUAL(subrng, *it);
 					++it;
 				}
 			);
@@ -453,8 +462,8 @@ namespace {
 		}
 	}
 
-	UNITTESTDEF(difference_range) {
-		TEST_RANGE_EQUAL(
+	TC_STATIC_UNIT_TEST_DEFINE(difference_range) {
+		TC_TEST_RANGE_EQUAL(
 			tc::difference(
 				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,2,4,7,8,8,11,11)),
 				tc_as_constexpr(tc::make_array(tc::aggregate_tag, 2,3,4,8,8))
@@ -463,14 +472,14 @@ namespace {
 		);
 	}
 
-	UNITTESTDEF(difference_unordered_set) {
+	TC_UNIT_TEST_DEFINE(difference_unordered_set) { // TODO C++26 constexpr std::unordered_set - Use TC_STATIC_UNIT_TEST_DEFINE
 		tc::unordered_set<int> setn1;
-		tc::cont_assign(setn1, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3,4,5,6,7,8,9,10,11)));
+		tc::assign(setn1, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3,4,5,6,7,8,9,10,11)));
 
 		tc::unordered_set<int> setn2;
-		tc::cont_assign(setn2, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 10,9,8,7,6,5,4,3,2,1)));
+		tc::assign(setn2, tc_as_constexpr(tc::make_array(tc::aggregate_tag, 10,9,8,7,6,5,4,3,2,1)));
 
-		TEST_RANGE_EQUAL(
+		TC_TEST_RANGE_EQUAL(
 			tc::set_difference(setn1, setn2),
 			tc::single(11)
 		);
@@ -480,24 +489,24 @@ namespace {
 			vecn.emplace_back(n);
 		});
 
-		TEST_RANGE_EQUAL(
+		TC_TEST_RANGE_EQUAL(
 			tc::sort(vecn),
 			tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3,4,5,6,7,8,9,10))
 		);
 	}
 
-	UNITTESTDEF(tc_unique) {
-		TEST_RANGE_EQUAL(
+	TC_STATIC_UNIT_TEST_DEFINE(tc_unique) {
+		TC_TEST_RANGE_EQUAL(
 			tc::adjacent_unique(tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,2,4,7,8,8,11,11))),
 			tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,4,7,8,11))
 		);
 
-		TEST_RANGE_EQUAL(
+		TC_TEST_RANGE_EQUAL(
 			tc::reverse(tc::adjacent_unique(tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,2,4,7,8,8,11,11)))),
 			tc_as_constexpr(tc::make_array(tc::aggregate_tag, 11,8,7,4,2,1))
 		);
 
-		TEST_RANGE_EQUAL(
+		TC_TEST_RANGE_EQUAL(
 			tc::transform(
 				tc::adjacent_unique(
 					tc::make_range_of_iterators(tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,2,3,3,3,4,7,8,8,11,11))),
@@ -508,7 +517,7 @@ namespace {
 			tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3,4,7,8,11))
 		);
 
-		TEST_RANGE_EQUAL(
+		TC_TEST_RANGE_EQUAL(
 			tc::transform(
 				tc::reverse(tc::adjacent_unique(
 					tc::make_range_of_iterators(tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,2,3,3,3,4,7,8,8,11,11))),
@@ -523,33 +532,33 @@ namespace {
 		auto rngunique = tc::adjacent_unique(vecn);
 		auto it = tc::begin(rngunique);
 		auto itvec = it.element_base();
-		_ASSERT(1==*itvec);
-		_ASSERT(1 == *(++itvec));
-		_ASSERT(2 == *(++itvec));
+		_ASSERTEQUAL(*itvec, 1);
+		_ASSERTEQUAL(*(++itvec), 1);
+		_ASSERTEQUAL(*(++itvec), 2);
 
-		_ASSERT(1 == *it);
-		_ASSERT(2 == *(++it));
-		_ASSERT(1 == *(--it));
+		_ASSERTEQUAL(*it, 1);
+		_ASSERTEQUAL(*(++it), 2);
+		_ASSERTEQUAL(*(--it), 1);
 		_ASSERTEQUAL(tc::begin(rngunique), it);
 
 	}
 
-#ifdef _CHECKS
+#ifdef TC_CHECKS
 	struct MovingInt final {
 		int m_n;
 
-		MovingInt(int n) noexcept : m_n(n)
+		constexpr MovingInt(int n) noexcept : m_n(n)
 		{}
 
-		MovingInt(MovingInt&& other) noexcept : m_n(other.m_n)
+		constexpr MovingInt(MovingInt&& other) noexcept : m_n(other.m_n)
 		{
 			other.m_n = 0;
 		}
 
-		MovingInt(MovingInt const&) = delete;
-		MovingInt& operator=(MovingInt& other) = delete;
+		constexpr MovingInt(MovingInt const&) = delete;
+		constexpr MovingInt& operator=(MovingInt& other) = delete;
 
-		MovingInt& operator=(MovingInt&& other) & noexcept {
+		constexpr MovingInt& operator=(MovingInt&& other) & noexcept {
 			m_n = other.m_n;
 			if (&other.m_n != &m_n) {
 				other.m_n = 0;
@@ -557,11 +566,11 @@ namespace {
 			return *this;
 		}
 
-		operator int() const& noexcept {return m_n;}
+		constexpr operator int() const& noexcept {return m_n;}
 	};
 #endif
 
-	UNITTESTDEF(tc_unique_inplace) {
+	TC_STATIC_UNIT_TEST_DEFINE(tc_unique_inplace) {
 		tc::vector<MovingInt> vecmn; // list initializtion not possible with move-only element type
 		tc::cont_emplace_back(vecmn, 1);
 		tc::cont_emplace_back(vecmn, 1);
@@ -574,15 +583,15 @@ namespace {
 		tc::cont_emplace_back(vecmn, 4);
 		tc::adjacent_unique_inplace(vecmn);
 
-		TEST_RANGE_EQUAL(
+		TC_TEST_RANGE_EQUAL(
 			vecmn,
 			tc_as_constexpr(tc::make_array(tc::aggregate_tag, 1,2,3,4))
 		);
 	}
 
-	UNITTESTDEF( take_first_sink ) {
-		tc_static_auto_constexpr_lambda(rngn) = [](auto sink) noexcept {
-			for(int i=0;;++i) { tc_return_if_break(tc::continue_if_not_break(sink, i)) }
+	TC_IF_MSVC_WORKAROUND_ELSE(TC_UNIT_TEST_DEFINE, TC_STATIC_UNIT_TEST_DEFINE)( take_first_sink ) { // TC_STATIC_UNIT_TEST_DEFINE triggers C2131: expression did not evaluate to a constant - failure was caused by control reaching the end of a constexpr function
+		static auto constexpr rngn = [](auto sink) noexcept {
+			for(int i=0;;++i) { tc_return_if_break(tc::yield(sink, i)) }
 		};
 
 		_ASSERTEQUAL(tc::for_each(tc::begin_next<tc::return_take>(rngn), [](int) noexcept {}), tc::continue_);
@@ -593,15 +602,15 @@ namespace {
 
 		struct assert_no_single_char_sink /*final*/ {
 			auto operator()(char) const& noexcept { _ASSERTFALSE; return tc::construct_default_or_terminate<tc::break_or_continue>(); }
-			auto chunk(tc::span<char const> str) const& noexcept { return tc::constant<tc::continue_>(); }
+			constexpr auto chunk(tc::span<char const> str) const& noexcept { return tc::constant<tc::continue_>(); }
 		};
 		_ASSERTEQUAL(tc::for_each(tc::begin_next<tc::return_take>(rngch, 4), assert_no_single_char_sink()), tc::continue_);
 		_ASSERT(tc::equal("1234", tc::begin_next<tc::return_take>(rngch, 4)));
 	}
 
-	UNITTESTDEF( drop_first_sink ) {
-		tc_static_auto_constexpr_lambda(rngn) = [](auto sink) noexcept {
-			for(int i=0; i < 7;++i) { tc_return_if_break(tc::continue_if_not_break(sink, i)) }
+	TC_STATIC_UNIT_TEST_DEFINE( drop_first_sink ) {
+		static auto constexpr rngn = [](auto sink) noexcept {
+			for(int i=0; i < 7;++i) { tc_return_if_break(tc::yield(sink, i)) }
 			return tc::continue_;
 		};
 
@@ -613,13 +622,13 @@ namespace {
 
 		struct assert_no_single_char_sink /*final*/ {
 			auto operator()(char) const& noexcept { _ASSERTFALSE; return tc::construct_default_or_terminate<tc::break_or_continue>(); }
-			auto chunk(tc::span<char const> str) const& noexcept { return tc::constant<tc::continue_>(); }
+			constexpr auto chunk(tc::span<char const> str) const& noexcept { return tc::constant<tc::continue_>(); }
 		};
 		_ASSERTEQUAL(tc::for_each(rngch, assert_no_single_char_sink()), tc::continue_);
 		_ASSERT(tc::equal("3456", rngch));
 	}
 
-	UNITTESTDEF( span_from_subrange ) {
+	TC_STATIC_UNIT_TEST_DEFINE( span_from_subrange ) {
 		tc::string<char> str("1234");
 		_ASSERTEQUAL( tc::begin(tc::as_span(tc::begin_next<tc::return_drop>(str, 2))), tc::begin(tc::begin_next<tc::return_drop>(tc::as_span(str), 2)) );
 		_ASSERTEQUAL( tc::end(tc::as_span(tc::begin_next<tc::return_take>(str, 2))), tc::end(tc::begin_next<tc::return_take>(tc::as_span(str), 2)) );
@@ -634,7 +643,7 @@ namespace {
 		};
 	}
 
-	UNITTESTDEF( constexpr_ptr_to_string_literal_runtime_bug ) {
+	TC_STATIC_UNIT_TEST_DEFINE( constexpr_ptr_to_string_literal_runtime_bug ) {
 		// https://developercommunity.visualstudio.com/content/problem/900648/codegen-constexpr-pointer-to-trailing-zero-on-stri.html
 		// Visual Studio 2017/2019 will fire at run time if we disable string pooling by setting /GF-.
 		constexpr char const* str = "abcde";
@@ -646,26 +655,18 @@ namespace {
 	}
 #endif
 
-	UNITTESTDEF(and_then) {
-		tc_static_auto_constexpr_lambda(fn) = [](auto const n) noexcept {return n+1;};
+	TC_STATIC_UNIT_TEST_DEFINE(and_then) {
+		static auto constexpr fn = [](auto const n) noexcept {return n+1;};
 		std::optional<int> on(12);
 
 		auto n1=tc::and_then(on, fn);
-		static_assert(std::is_same<decltype(n1), int>::value);
+		static_assert(std::same_as<decltype(n1), int>);
 		_ASSERTEQUAL(n1, 13);
-
-		auto on1=tc::and_then(on, tc::chained(tc::fn_make_optional{}, fn));
-		static_assert(std::is_same<decltype(on1), std::optional<int>>::value);
-		_ASSERTEQUAL(*VERIFY(on1), 13);
 
 		on=std::nullopt;
 		auto n2=tc::and_then(on, fn);
-		static_assert(std::is_same<decltype(n2), int>::value);
+		static_assert(std::same_as<decltype(n2), int>);
 		_ASSERTEQUAL(n2,0);
-
-		auto on2=tc::and_then(on, tc::chained(tc::fn_make_optional{}, fn));
-		static_assert(std::is_same<decltype(on1), std::optional<int>>::value);
-		_ASSERT(!on2);
 
 		struct X{ int const n; };
 		struct Y{ X const* px; };
@@ -676,12 +677,12 @@ namespace {
 		Z const z{ &y };
 
 		auto n3=tc::and_then(&z, tc_member(.py), tc_member(.px), tc_member(.n));
-		static_assert(std::is_same<decltype(n3), int>::value);
+		static_assert(std::same_as<decltype(n3), int>);
 		_ASSERTEQUAL(n3, 23);
 
 		Z const* pz=nullptr;
 		auto n4=tc::and_then(pz, tc_member(.py), tc_member(.px), tc_member(.n));
-		static_assert(std::is_same<decltype(n4), int>::value);
+		static_assert(std::same_as<decltype(n4), int>);
 		_ASSERTEQUAL(n4, 0);
 	}
 
@@ -697,10 +698,38 @@ static_assert( std::is_trivially_move_assignable<tc::span<int>>::value );
 static_assert( std::is_trivially_copyable<tc::span<int>>::value );
 
 namespace {
-	UNITTESTDEF( subrange_index_translation ) {
-		TEST_RANGE_EQUAL("est", []() noexcept {
+	struct stable_index_on_move_test_range : tc::slice_t<tc::span<char const>> {
+		void take_inplace(char const*) = delete;
+		void drop_inplace(char const*) = delete;
+	};
+	struct unstable_index_on_move_test_range : tc::slice_t<tc::span<char const>> {
+		void take_inplace(char const*) = delete;
+		void drop_inplace(char const*) = delete;
+	};
+}
+template <>
+constexpr auto tc::enable_stable_index_on_move<stable_index_on_move_test_range> = true;
+
+static_assert(!std::is_trivially_copy_constructible<tc::slice_t<stable_index_on_move_test_range>>::value); // slice of range with stable index on move cannot be trivially copied
+static_assert(std::is_trivially_move_constructible<tc::slice_t<stable_index_on_move_test_range>>::value); // but moved
+
+static_assert(!std::is_trivially_move_constructible<tc::slice_t<unstable_index_on_move_test_range>>::value); // slice of range without stable index on move cannot be trivially moved
+static_assert(std::is_move_constructible<tc::slice_t<unstable_index_on_move_test_range>>::value); // but non-trivially
+
+namespace {
+	TC_IF_GCC_ELSE(TC_UNIT_TEST_DEFINE, TC_STATIC_UNIT_TEST_DEFINE)( subrange_index_translation ) { // GCC: error: 'this' is not a constant expression
+		TC_TEST_RANGE_EQUAL("est", []() noexcept {
 			tc::string<char> str = "Test";
 			return tc::begin_next<tc::return_drop>(tc_move(str));
 		}());
+	}
+
+	TC_STATIC_UNIT_TEST_DEFINE( subrange_xcode_copy_elision_bug ) {
+		// This will not work without workarounds in subrange due to the codegen bug https://feedbackassistant.apple.com/feedback/16020768.
+		auto vec = tc::make<tc::vector>(tc::begin_next<tc::return_take>(
+			tc::make_array<unsigned char>(tc::aggregate_tag, 1, 2, 3, 4),
+			3
+		));
+		TC_TEST_RANGE_EQUAL(vec, (tc::literal_range_of<1, 2, 3>));
 	}
 }

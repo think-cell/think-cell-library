@@ -27,7 +27,7 @@ namespace boost { namespace spirit { namespace x3
 
 		template <typename Iterator, typename Context
 		  , typename RContext, typename Attribute>
-		bool parse(Iterator& first, Iterator const& last
+		bool parse(Iterator& first, auto const& last
 		  , Context const& context, RContext& rcontext, Attribute& attr) const
 		{
 			return this->subject.parse(
@@ -48,7 +48,7 @@ namespace boost { namespace spirit { namespace x3
 		}
 	};
 
-	constexpr auto no_case = no_case_gen{};
+	inline constexpr auto no_case = no_case_gen{};
 }}}
 
 #endif

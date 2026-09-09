@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -15,7 +14,9 @@
 
 #define TC_HAS_MEM_FN_XXX_CONCEPT_DEF( name, decoration, ... ) \
 	template<typename T> \
-	concept has_mem_fn_ ## name = requires { std::declval<T decoration >().name( __VA_ARGS__ ); };
+	concept has_mem_fn_ ## name ## _impl = requires { std::declval<T decoration >().name( __VA_ARGS__ ); }; \
+	template<typename T> \
+	concept has_mem_fn_ ## name = has_mem_fn_ ## name ## _impl<std::remove_cvref_t<T>>;
 
 #define TC_HAS_STATIC_FN_XXX_CONCEPT_DEF( name, ... ) \
 	template<typename T> \

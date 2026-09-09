@@ -18,7 +18,7 @@
 #include <vector>
 
 ///////////////////////////////////////////////////////////////////////////////
-UNITTESTDEF(x3_test_seek)
+TC_UNIT_TEST_DEFINE(x3_test_seek)
 {
 	using namespace spirit_test;
 	namespace x3 = boost::spirit::x3;

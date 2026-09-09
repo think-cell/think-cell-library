@@ -59,7 +59,7 @@ namespace detail
 
 		template <typename Iterator, typename Context
 		  , typename RuleContext, typename Attribute>
-		bool parse(Iterator& /* first */, Iterator const& /* last */
+		bool parse(Iterator& /* first */, auto const& /* last */
 		  , Context const& /* context */, RuleContext&, Attribute& attr_) const
 		{
 			// $$$ Change to copy_to once we have it $$$
@@ -84,7 +84,7 @@ namespace detail
 
 		template <typename Iterator, typename Context
 		  , typename RuleContext, typename Attribute>
-		bool parse(Iterator& /* first */, Iterator const& /* last */
+		bool parse(Iterator& /* first */, auto const& /* last */
 		  , Context const& /* context */, RuleContext&, Attribute& attr_) const
 		{
 			// $$$ Change to copy_to once we have it $$$
@@ -114,7 +114,7 @@ namespace detail
 		}
 	};
 
-	constexpr auto attr = attr_gen{};
+	inline constexpr auto attr = attr_gen{};
 }}}
 
 #endif

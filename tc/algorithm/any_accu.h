@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -8,12 +7,13 @@
 
 #pragma once
 
+#include "../base/utility.h"
 #include "../base/inplace.h"
 
 namespace tc {
 	namespace no_adl {
 		struct any_accu final {
-			constexpr explicit any_accu() noexcept :
+			constexpr any_accu() noexcept :
 				m_b(false)
 			{}
 
@@ -27,6 +27,11 @@ namespace tc {
 
 			constexpr void operator()(bool const b) & noexcept {
 				tc_inplace(m_b) || b;
+			}
+
+			template<typename LazyBool, std::enable_if_t<tc::instance<std::remove_reference_t<LazyBool>, tc::make_lazy>>* = nullptr>
+			constexpr void operator()(LazyBool&& lazybool) noexcept(noexcept((tc_move_if_owned(lazybool)()))) {
+				tc_inplace(m_b) || tc_move_if_owned(lazybool)();
 			}
 
 		private:

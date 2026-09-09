@@ -35,7 +35,7 @@ struct test_attribute_type
 	}
 };
 
-UNITTESTDEF(x3_test_optional)
+TC_UNIT_TEST_DEFINE(x3_test_optional)
 {
 	using boost::spirit::x3::traits::is_optional;
 

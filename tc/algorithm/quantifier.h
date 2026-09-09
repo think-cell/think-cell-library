@@ -1,4 +1,3 @@
-
 // think-cell public library
 //
 // Copyright (C) think-cell Software GmbH
@@ -8,13 +7,11 @@
 
 #pragma once
 
-#include "../base/invoke.h"
+#include "any_accu.h"
+#include "compare.h"
+#include "../range/range_return.h"
 #include "../range/transform_adaptor.h"
 #include "../variant.h"
-#include "for_each.h"
-#include "find.h"
-#include "compare.h"
-#include "any_accu.h"
 #include <utility>
 
 /////////////////////////////////////////////
@@ -22,42 +19,57 @@
 
 namespace tc {
 
-template< typename Rng, typename Pred = tc::identity >
-[[nodiscard]] constexpr bool any_of(Rng&& rng, Pred&& pred = Pred()) MAYTHROW {
-	return tc::find_first_if<tc::return_bool>(tc_move_if_owned(rng), tc_move_if_owned(pred));
+template< typename Rng, typename Pred = std::identity >
+[[nodiscard]] constexpr bool any_of(Rng&& rng, Pred&& pred = Pred()) return_MAYTHROW(
+	tc::find_first_if<tc::return_bool>(tc_move_if_owned(rng), tc_move_if_owned(pred))
+)
+
+template< typename Rng, typename Pred = std::identity >
+[[nodiscard]] constexpr bool all_of(Rng&& rng, Pred&& pred = Pred()) return_MAYTHROW(
+	!tc::any_of(tc_move_if_owned(rng), tc::not_fn(tc_move_if_owned(pred)))
+)
+
+namespace no_adl {
+	struct [[nodiscard]] all_any_result final {
+		bool all = true;
+		bool any = false;
+
+		constexpr void include(bool const b) & noexcept {
+			tc_inplace(all) && b;
+			tc_inplace(any) || b;
+		}
+	};
+
+	struct all_any_of_sink final {
+		all_any_result& m_allany;
+
+		constexpr tc::break_or_continue operator()(tc::bool_context const b) const& noexcept {
+			m_allany.include(b);
+			return tc::continue_if(m_allany.all || !m_allany.any);
+		}
+	};
+}
+using no_adl::all_any_result;
+
+[[nodiscard]] constexpr tc::all_any_result all_any_of(auto const& rng) MAYTHROW {
+	tc::all_any_result allany;
+	tc::for_each(rng, no_adl::all_any_of_sink(allany));
+	return allany;
 }
 
-template< typename Rng, typename Pred = tc::identity >
-[[nodiscard]] constexpr bool all_of(Rng&& rng, Pred&& pred = Pred()) MAYTHROW {
-	return !tc::any_of(tc_move_if_owned(rng), std::not_fn(tc_move_if_owned(pred)));
-}
+[[nodiscard]] constexpr auto all_any_of(auto const& rng, auto&& pred) return_MAYTHROW(
+	all_any_of( tc::transform(rng,tc_move_if_owned(pred)) )
+)
 
-// pair is in same order as if minmax_element( ..., operator<( bool, bool ) ) would have been used.
-template< typename Rng >
-[[nodiscard]] std::pair<bool,bool> all_any_of( Rng const& rng ) MAYTHROW {
-	std::pair<bool,bool> pairb(true,false);
-	tc::for_each(rng, [&](bool const b) noexcept {
-		pairb.first=pairb.first && b;
-		pairb.second=pairb.second || b;
-		return continue_if( pairb.first || !pairb.second );
-	} );
-	return pairb;
-}
-
-template< typename Rng, typename Pred >
-[[nodiscard]] std::pair<bool,bool> all_any_of(Rng const& rng, Pred&& pred) MAYTHROW {
-	return all_any_of( tc::transform(rng,tc_move_if_owned(pred)) );
-}
-
-[[nodiscard]] inline bool eager_or(std::initializer_list<tc::bool_context> ab) MAYTHROW {
+[[nodiscard]] inline bool eager_or(std::initializer_list<tc::bool_context> ab) return_MAYTHROW(
 	// use initializer list instead of variadic template: initializer list guarantees evaluation in order of appearance
-	return tc::any_of(ab);
-}
+	tc::any_of(ab)
+)
 
-[[nodiscard]] inline bool eager_and(std::initializer_list<tc::bool_context> ab) MAYTHROW {
+[[nodiscard]] inline bool eager_and(std::initializer_list<tc::bool_context> ab) return_MAYTHROW(
 	// use initializer list instead of variadic template: initializer list guarantees evaluation in order of appearance
-	return tc::all_of(ab);
-}
+	tc::all_of(ab)
+)
 
 template< typename Rng, typename Pred >
 [[nodiscard]] bool eager_any_of(Rng&& rng, Pred&& pred) MAYTHROW {
@@ -67,9 +79,9 @@ template< typename Rng, typename Pred >
 }
 
 template< typename Rng, typename Pred >
-[[nodiscard]] bool eager_all_of(Rng&& rng, Pred&& pred) MAYTHROW {
-	return !tc::eager_any_of(tc_move_if_owned(rng), std::not_fn(tc_move_if_owned(pred)));
-}
+[[nodiscard]] bool eager_all_of(Rng&& rng, Pred&& pred) return_MAYTHROW(
+	!tc::eager_any_of(tc_move_if_owned(rng), tc::not_fn(tc_move_if_owned(pred)))
+)
 
 // all_same_element
 namespace all_same_result {
@@ -90,34 +102,44 @@ namespace no_adl {
 		using result_type = std::variant<all_same_result::empty_t, T, all_same_result::not_same_t>;
 
 		constexpr accumulator_all_same() noexcept = default;
-		constexpr accumulator_all_same(auto&& equal) noexcept : m_equal(tc_move_if_owned(equal)) {}
+		TC_DEBUGINLINE constexpr accumulator_all_same(tc::aggregate_tag_t, auto&& equal) noexcept
+			: m_equal(tc_move_if_owned(equal))
+		{
+			// https://developercommunity.visualstudio.com/t/post/11167621
+			TC_IF_MSVC_WORKAROUND(if consteval { tc::emplace<all_same_result::empty_t>(m_result); });
+		}
 
 		template<typename U>
-		constexpr auto operator()(U&& u) & MAYTHROW {
-			if constexpr( std::is_same<accumulator_all_same, tc::decay_t<U>>::value ) {
+		constexpr auto operator()(U&& u) & noexcept(
+			noexcept(tc::emplace<T>(m_result, std::declval<std::conditional_t<
+				std::same_as<accumulator_all_same, tc::decay_t<U>>,
+				tc::apply_cvref_t<T, U>,
+				U
+			>>()))
+		) {
+			if constexpr( std::same_as<accumulator_all_same, tc::decay_t<U>> ) {
 				return tc::fn_visit(
 					[&](all_same_result::empty_t) noexcept {
 						return tc::continue_if(!std::holds_alternative<all_same_result::not_same_t>(m_result));
 					},
-					[&](auto&& t) MAYTHROW {
-						return operator()(tc_move_if_owned(t)); // MAYTHROW
-					},
+					[&](auto&& t) return_MAYTHROW(
+						operator()(tc_move_if_owned(t)) // MAYTHROW
+					),
 					[&](all_same_result::not_same_t) noexcept {
-						m_result=all_same_result::not_same_t();
+						tc::emplace<all_same_result::not_same_t>(m_result);
 						return tc::break_;
 					}
 				)(tc_move_if_owned(u).m_result_());
 			} else {
 				return tc::fn_visit(
-					[&](all_same_result::empty_t) MAYTHROW {
-						m_result=tc_move_if_owned(u); // MAYTHROW
-						return tc::continue_;
-					},
+					[&](all_same_result::empty_t) return_MAYTHROW(
+						tc::discard(tc::emplace<T>(m_result, tc_move_if_owned(u))) /*MAYTHROW*/, tc::continue_
+					),
 					[&](T const& t) noexcept {
 						if(m_equal(t, tc::as_const(u))) {
 							return tc::continue_;
 						} else {
-							m_result=all_same_result::not_same_t();
+							tc::emplace<all_same_result::not_same_t>(m_result);
 							return tc::break_;
 						}
 					},
@@ -129,59 +151,58 @@ namespace no_adl {
 		}
 
 	private:
-		PRIVATE_MEMBER_PUBLIC_ACCESSOR(result_type, m_result)
+		TC_PRIVATE_MEMBER_PUBLIC_ACCESSOR(result_type, m_result)
 		Equal m_equal;
 	};
 
 	struct return_all_same_result;
-
-	template<typename RangeReturn, typename Rng, typename Equal>
-	struct all_same_element_impl;
-
-	template<typename Rng, typename Equal>
-	struct all_same_element_impl<return_all_same_result, Rng, Equal> final {
-		static constexpr auto fn(Rng&& rng, Equal&& equal) MAYTHROW {
-			accumulator_all_same<tc::range_value_t<Rng>, tc::decay_t<Equal>> accu(tc_move_if_owned(equal));
-			tc::for_each(tc_move_if_owned(rng), std::ref(accu));
-			return accu.m_result_();
-		}
-	};
-
-	template<typename RangeReturn, typename Rng, typename Equal>
-	struct all_same_element_impl final {
-		static constexpr decltype(auto) fn(Rng&& rng, Equal&& equal) MAYTHROW {
-			// TODO: For RangeReturn return_value, without _CHECKS, the algorithm should not loop but compute the result in O(1) time.
-			return tc::fn_visit(
-				[](auto&& t) noexcept -> decltype(auto) {
-					return RangeReturn::template pack_element<Rng>(tc_move_if_owned(t));
-				},
-				[](tc::all_same_result::empty_t) noexcept -> decltype(auto) {
-					return RangeReturn::template pack_no_element<Rng>();
-				},
-				[](tc::all_same_result::not_same_t) noexcept -> decltype(auto) {
-					return RangeReturn::template pack_no_element<Rng>();
-				}
-			)(all_same_element_impl<return_all_same_result, Rng, Equal>::fn(tc_move_if_owned(rng), tc_move_if_owned(equal)) /*MAYTHROW*/);
-		}
-	};
 }
 using no_adl::accumulator_all_same;
 using no_adl::return_all_same_result;
 
+namespace all_same_detail::no_adl {
+	// TODO: make tc::overload produce shorter symbol name
+	template<typename RangeReturn, typename Rng>
+	struct FnVisitor /*not final*/ { // MSVC workaround: not a lambda for shorter symbol names
+		template<typename T>
+		TC_DEBUGINLINE constexpr decltype(auto) operator()(T&& t) const& noexcept {
+			return RangeReturn::template pack_element<Rng>(tc_move_if_owned(t));
+		}
+		TC_DEBUGINLINE constexpr decltype(auto) operator()(tc::all_same_result::empty_t) const& noexcept {
+			return RangeReturn::template pack_no_element<Rng>();
+		}
+		TC_DEBUGINLINE constexpr decltype(auto) operator()(tc::all_same_result::not_same_t) const& noexcept {
+			return RangeReturn::template pack_no_element<Rng>();
+		}
+	};
+}
+
 template<typename RangeReturn, typename Rng, typename Equal = decltype(tc::equal_to)>
-[[nodiscard]] constexpr decltype(auto) all_same_element(Rng&& rng, Equal&& equal = {}) MAYTHROW {
-	return no_adl::all_same_element_impl<RangeReturn, Rng, Equal>::fn(tc_move_if_owned(rng), tc_move_if_owned(equal));
+[[nodiscard]] constexpr auto all_same_element(Rng&& rng, Equal&& equal = {}) noexcept(noexcept(tc::for_each(tc_move_if_owned(rng), std::ref(std::declval<accumulator_all_same<tc::range_value_t<Rng>, tc::decay_t<Equal>>&>())))) {
+	if constexpr (std::same_as<RangeReturn, tc::return_all_same_result>) {
+		accumulator_all_same<tc::range_value_t<Rng>, tc::decay_t<Equal>> accu(tc::aggregate_tag, tc_move_if_owned(equal));
+		tc::for_each(tc_move_if_owned(rng), std::ref(accu));
+		return accu.m_result_();
+	} else {
+		// TODO: For RangeReturn return_value, without TC_CHECKS, the algorithm should not loop but compute the result in O(1) time.
+		return tc::fn_visit(all_same_detail::no_adl::FnVisitor<RangeReturn, Rng>{})(tc::all_same_element<tc::return_all_same_result>(tc_move_if_owned(rng), tc_move_if_owned(equal)) /*MAYTHROW*/);
+	}
 }
 
 template< typename Rng, typename Equal = tc::decay_t<decltype(tc::equal_to)>>
 [[nodiscard]] constexpr bool all_same(Rng&& rng, Equal equal = {}) noexcept {
-	if constexpr(tc::range_with_iterators<Rng>) {
+	if constexpr(requires { requires tc::constexpr_size<Rng>() <= 1; }) {
+		return true;
+	} else if constexpr(tc::range_with_iterators<Rng>) {
 		auto const itBegin = tc::begin(rng);
 		auto const itEnd = tc::end(rng);
 		if(itBegin != itEnd) {
-			tc_auto_cref(front, *itBegin);
-			for(auto it = itBegin; ++it != itEnd;) {
-				if(!equal(front, *it)) return false;
+			auto it = tc::next(itBegin);
+			if(it != itEnd) {
+				tc_auto_cref(front, *itBegin);
+				do {
+					if(!equal(front, *it)) return false;
+				} while(++it != itEnd);
 			}
 		}
 		return true;

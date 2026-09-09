@@ -24,7 +24,7 @@ namespace {
 	BOOST_SPIRIT_DEFINE(direct_rule, indirect_rule)
 }
 
-UNITTESTDEF(x3_test_omit)
+TC_UNIT_TEST_DEFINE(x3_test_omit)
 {
 	using namespace boost::spirit::x3::ascii;
 	using boost::spirit::x3::omit;
