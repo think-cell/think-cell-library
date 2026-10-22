@@ -1,0 +1,7 @@
+test/
+build/
+buildgcc/
+
+# Visual Studio by default generates the buildsystem to
+out/
+
